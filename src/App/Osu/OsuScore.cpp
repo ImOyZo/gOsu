@@ -20,6 +20,7 @@
 #include "OsuGameRules.h"
 #include "OsuReplay.h"
 #include "OsuHitObject.h"
+#include "OsuGWife.h"
 
 ConVar osu_hiterrorbar_misses("osu_hiterrorbar_misses", true, FCVAR_NONE);
 ConVar osu_debug_pp("osu_debug_pp", false, FCVAR_NONE);
@@ -65,6 +66,10 @@ void OsuScore::reset()
 {
 	m_hitresults = std::vector<HIT>();
 	m_hitdeltas = std::vector<int>();
+	m_hitData = std::vector<OsuHitData::Object>();
+	m_fGWife = 100.0f;
+	m_bGWifeOutdated = false;
+	m_rating = OsuRating::Ratings();
 
 	m_grade = OsuScore::GRADE::GRADE_N;
 
@@ -405,6 +410,61 @@ void OsuScore::addKeyCount(int key)
 		m_iNumM2++;
 		break;
 	}
+}
+
+void OsuScore::recordHead(OsuHitObject *hitObject, OsuScore::HIT hit, long delta, float targetDelta, float targetAngle)
+{
+	OsuHitData::Object &data = getHitDataForObject(hitObject);
+
+	data.headResult = (uint8_t)hit;
+	data.error = (int16_t)clamp<long>(delta, -32768, 32767);
+	data.hasAim = (hit != OsuScore::HIT::HIT_MISS);
+	if (data.hasAim)
+	{
+		data.aimX = (int8_t)clamp<int>((int)std::round(std::cos(deg2rad(targetAngle)) * targetDelta * 127.0f), -127, 127);
+		data.aimY = (int8_t)clamp<int>((int)std::round(std::sin(deg2rad(targetAngle)) * targetDelta * 127.0f), -127, 127);
+	}
+}
+
+void OsuScore::recordSliderEnd(OsuHitObject *hitObject, OsuScore::HIT headHit, int numParts, int numPartsDropped, bool endDropped)
+{
+	OsuHitData::Object &data = getHitDataForObject(hitObject);
+
+	data.headResult = (uint8_t)headHit; // very short sliders can end before their head is judged
+	data.numParts = (uint8_t)std::min(numParts, 255);
+	data.numPartsDropped = (uint8_t)std::min(numPartsDropped, 255);
+	data.endDropped = endDropped;
+}
+
+void OsuScore::recordResult(OsuHitObject *hitObject, OsuScore::HIT hit)
+{
+	getHitDataForObject(hitObject).result = (uint8_t)hit;
+}
+
+float OsuScore::getGWife()
+{
+	if (m_bGWifeOutdated)
+	{
+		m_bGWifeOutdated = false;
+		m_fGWife = (float)OsuGWife::percent(m_hitData, m_osu->getSpeedMultiplier(), m_osu->getModRelax());
+	}
+
+	return m_fGWife;
+}
+
+OsuHitData::Object &OsuScore::getHitDataForObject(OsuHitObject *hitObject)
+{
+	m_bGWifeOutdated = true;
+
+	const size_t index = (size_t)hitObject->getIndex();
+	if (index >= m_hitData.size())
+		m_hitData.resize(index + 1);
+
+	OsuHitData::Object &data = m_hitData[index];
+	data.time = (int32_t)hitObject->getTime();
+	data.type = (hitObject->isSlider() ? OsuHitData::TYPE_SLIDER : (hitObject->isSpinner() ? OsuHitData::TYPE_SPINNER : OsuHitData::TYPE_CIRCLE));
+
+	return data;
 }
 
 double OsuScore::getHealthIncrease(OsuBeatmap *beatmap, HIT hit)

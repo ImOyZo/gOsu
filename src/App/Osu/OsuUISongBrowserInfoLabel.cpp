@@ -16,6 +16,7 @@
 #include "Osu.h"
 #include "OsuBeatmap.h"
 #include "OsuDatabaseBeatmap.h"
+#include "OsuScoreRatings.h"
 #include "OsuNotificationOverlay.h"
 #include "OsuTooltipOverlay.h"
 #include "OsuSongBrowser2.h"
@@ -167,6 +168,30 @@ void OsuUISongBrowserInfoLabel::draw(Graphics *g)
 		g->drawString(m_font, diffInfoText);
 	}
 	g->popTransform();
+
+	// draw skill ratings
+	const UString ratingText = buildRatingString();
+	if (ratingText.length() > 0)
+	{
+		g->pushTransform();
+		{
+			const float maxScale = m_fDiffInfoScale*globalScale*0.9f;
+			const float scale = std::min(maxScale, m_vSize.x / std::max(m_font->getStringWidth(ratingText), 1.0f)); // this line is long, make sure it fits
+
+			yCounter += m_font->getHeight()*maxScale + m_iMargin*globalScale*0.85f;
+
+			g->scale(scale, scale);
+			g->translate((int)(m_vPos.x), yCounter);
+
+			g->translate(shadowOffset, shadowOffset);
+			g->setColor(0xff000000);
+			g->drawString(m_font, ratingText);
+			g->translate(-shadowOffset, -shadowOffset);
+			g->setColor(0xffffffff);
+			g->drawString(m_font, ratingText);
+		}
+		g->popTransform();
+	}
 
 	// draw offset (local, online)
 	if (m_iLocalOffset != 0 || m_iOnlineOffset != 0)
@@ -392,13 +417,32 @@ UString OsuUISongBrowserInfoLabel::buildDiffInfoString()
 	if (areStarsInaccurate && m_osu_songbrowser_dynamic_star_recalc_ref->getBool())
 		finalString = UString::format("CS:%.3g AR:%.3g OD:%.3g HP:%.3g Stars:%.3g *", CS, AR, OD, HP, stars);
 	else if (!starsAndModStarsAreEqual && m_osu_songbrowser_dynamic_star_recalc_ref->getBool())
-		finalString = UString::format("CS:%.3g AR:%.3g OD:%.3g HP:%.3g Stars:%.3g -> %.3g (%ipp)", CS, AR, OD, HP, stars, modStars, (int)(std::round(modPp)));
-	else if (m_osu_songbrowser_dynamic_star_recalc_ref->getBool())
-		finalString = UString::format("CS:%.3g AR:%.3g OD:%.3g HP:%.3g Stars:%.3g (%ipp)", CS, AR, OD, HP, stars, (int)(std::round(modPp)));
+		finalString = UString::format("CS:%.3g AR:%.3g OD:%.3g HP:%.3g Stars:%.3g -> %.3g", CS, AR, OD, HP, stars, modStars);
 	else
 		finalString = UString::format("CS:%.3g AR:%.3g OD:%.3g HP:%.3g Stars:%.3g", CS, AR, OD, HP, stars);
 
+	if (OsuScoreRatings::isPPShown() && !areStarsInaccurate && m_osu_songbrowser_dynamic_star_recalc_ref->getBool())
+		finalString.append(UString::format(" (%ipp)", (int)(std::round(modPp))));
+
 	return finalString;
+}
+
+UString OsuUISongBrowserInfoLabel::buildRatingString()
+{
+	if (!m_osu_songbrowser_dynamic_star_recalc_ref->getBool()) return "";
+
+	const OsuDatabaseBeatmapStarCalculator *calculator = m_osu->getSongBrowser()->getDynamicStarCalculator();
+	if (calculator->isDead() || !calculator->isAsyncReady())
+		return "Rating: ...";
+
+	const OsuRating::Ratings &rating = calculator->getRating();
+	UString ratingString = UString::format("Rating:%.1f ", rating.overall);
+	for (int i=0; i<OsuRating::NUM_SKILLS; i++)
+	{
+		ratingString.append(UString::format(" %s:%.1f", OsuRating::skillName(i), rating.skill[i]));
+	}
+
+	return ratingString;
 }
 
 UString OsuUISongBrowserInfoLabel::buildOffsetInfoString()
@@ -427,7 +471,8 @@ float OsuUISongBrowserInfoLabel::getMinimumHeight()
 	float subTitleHeight = m_font->getHeight() * m_fSubTitleScale;
 	float songInfoHeight = m_font->getHeight() * m_fSongInfoScale;
 	float diffInfoHeight = m_font->getHeight() * m_fDiffInfoScale;
+	float ratingHeight = m_font->getHeight() * m_fDiffInfoScale;
 	///float offsetInfoHeight = m_font->getHeight() * m_fOffsetInfoScale;
 
-	return titleHeight + subTitleHeight + songInfoHeight + diffInfoHeight/* + offsetInfoHeight*/ + m_iMargin*3; // this is commented on purpose (also, it should be m_iMargin*4 but the 3 is also on purpose)
+	return titleHeight + subTitleHeight + songInfoHeight + diffInfoHeight + ratingHeight/* + offsetInfoHeight*/ + m_iMargin*4; // this is commented on purpose (also, it should be m_iMargin*5 but the 4 is also on purpose)
 }

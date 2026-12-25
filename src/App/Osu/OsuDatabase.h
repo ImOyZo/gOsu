@@ -18,6 +18,7 @@ class OsuFile;
 class OsuDatabaseBeatmap;
 
 class OsuDatabaseLoader;
+class OsuScoreRatings;
 
 class OsuDatabase
 {
@@ -192,8 +193,8 @@ public:
 
 	int addScore(std::string beatmapMD5Hash, OsuDatabase::Score score);
 	void deleteScore(std::string beatmapMD5Hash, uint64_t scoreUnixTimestamp);
-	void sortScores(std::string beatmapMD5Hash);
-	void forceScoreUpdateOnNextCalculatePlayerStats() {m_bDidScoresChangeForStats = true;}
+	bool sortScores(std::string beatmapMD5Hash); // returns true if the order has changed
+	void forceScoreUpdateOnNextCalculatePlayerStats();
 	void forceScoresSaveOnNextShutdown() {m_bDidScoresChangeForSave = true;}
 
 	bool addCollection(UString collectionName);
@@ -224,6 +225,8 @@ public:
 
 	inline std::unordered_map<std::string, std::vector<Score>> *getScores() {return &m_scores;}
 	inline const std::vector<SCORE_SORTING_METHOD> &getScoreSortingMethods() const {return m_scoreSortingMethods;}
+
+	inline OsuScoreRatings *getScoreRatings() const {return m_scoreRatings;}
 
 	inline unsigned long long getAndIncrementScoreSortHackCounter() {return m_iSortHackCounter++;}
 
@@ -280,6 +283,9 @@ private:
 	unsigned long long m_iSortHackCounter;
 	PlayerStats m_prevPlayerStats;
 	std::vector<SCORE_SORTING_METHOD> m_scoreSortingMethods;
+
+	// ratings.db
+	OsuScoreRatings *m_scoreRatings;
 
 	// raw load
 	bool m_bRawBeatmapLoadScheduled;

@@ -28,6 +28,8 @@
 #include "OsuNotificationOverlay.h"
 #include "OsuDatabaseBeatmap.h"
 #include "OsuDifficultyCalculator.h"
+#include "OsuScoreRatings.h"
+#include "OsuLiveRating.h"
 #include "OsuBackgroundStarCacheLoader.h"
 #include "OsuReplay.h"
 
@@ -95,6 +97,7 @@ ConVar osu_pp_live_timeout("osu_pp_live_timeout", 1.0f, FCVAR_NONE, "show messag
 
 ConVar *OsuBeatmapStandard::m_osu_draw_statistics_pp_ref = NULL;
 ConVar *OsuBeatmapStandard::m_osu_draw_statistics_livestars_ref = NULL;
+ConVar *OsuBeatmapStandard::m_osu_draw_statistics_rating_ref = NULL;
 ConVar *OsuBeatmapStandard::m_osu_mod_fullalternate_ref = NULL;
 ConVar *OsuBeatmapStandard::m_fposu_distance_ref = NULL;
 ConVar *OsuBeatmapStandard::m_fposu_curved_ref = NULL;
@@ -130,6 +133,8 @@ OsuBeatmapStandard::OsuBeatmapStandard(Osu *osu) : OsuBeatmap(osu)
 	m_difficultyAttributes.clear();
 	m_starCacheLoader = new OsuBackgroundStarCacheLoader(this);
 	m_fStarCacheTime = 0.0f;
+
+	m_liveRating = new OsuLiveRating(engine->getResourceManager());
 
 	m_bWasHREnabled = false;
 	m_fPrevHitCircleDiameter = 0.0f;
@@ -167,6 +172,8 @@ OsuBeatmapStandard::OsuBeatmapStandard(Osu *osu) : OsuBeatmap(osu)
 		m_osu_draw_statistics_pp_ref = convar->getConVarByName("osu_draw_statistics_pp");
 	if (m_osu_draw_statistics_livestars_ref == NULL)
 		m_osu_draw_statistics_livestars_ref = convar->getConVarByName("osu_draw_statistics_livestars");
+	if (m_osu_draw_statistics_rating_ref == NULL)
+		m_osu_draw_statistics_rating_ref = convar->getConVarByName("osu_draw_statistics_rating");
 	if (m_osu_mod_fullalternate_ref == NULL)
 		m_osu_mod_fullalternate_ref = convar->getConVarByName("osu_mod_fullalternate");
 	if (m_fposu_distance_ref == NULL)
@@ -205,6 +212,8 @@ OsuBeatmapStandard::~OsuBeatmapStandard()
 		while (!m_starCacheLoader->isAsyncReady()) {;}
 
 	engine->getResourceManager()->destroyResource(m_starCacheLoader);
+
+	SAFE_DELETE(m_liveRating);
 }
 
 void OsuBeatmapStandard::draw(Graphics *g)
@@ -920,6 +929,8 @@ void OsuBeatmapStandard::update()
 				m_osu->getMultiplayer()->onClientStatusUpdate(false, false);
 		}
 	}
+
+	updateLiveRating(); // NOTE: already while loading, so that the beatmap is ready before the first hit
 
 	if (isLoading()) return; // only continue if we have loaded everything
 
@@ -1667,7 +1678,9 @@ void OsuBeatmapStandard::onBeforeStop(bool quit)
 		OsuDifficultyCalculator::BeatmapDiffcalcData beatmapData(this, diffres.diffobjects);
 		OsuDifficultyCalculator::DifficultyAttributes attributes{};
 
-		const double totalStars = OsuDifficultyCalculator::calculateDifficultyAttributes(attributes, beatmapData);
+		const std::atomic<bool> dead(false);
+		OsuRating::MapDifficulty mapDifficulty;
+		const double totalStars = OsuDifficultyCalculator::calculateDifficultyAttributes(attributes, beatmapData, -1, NULL, NULL, dead, &mapDifficulty);
 
 		m_difficultyAttributes = attributes;
 
@@ -1695,6 +1708,12 @@ void OsuBeatmapStandard::onBeforeStop(bool quit)
 		const bool isUnranked = (m_osu->getModAuto() || (m_osu->getModAutopilot() && m_osu->getModRelax())) || m_osu->getScore()->isUnranked();
 
 		//debugLog("isComplete = %i, isZero = %i, isUnranked = %i\n", (int)isComplete, (int)isZero, (int)isUnranked);
+
+		OsuScoreRatings::Entry rating;
+		rating.gWife = m_osu->getScore()->getGWife();
+		if (isComplete && !isUnranked)
+			rating.rating = OsuScoreRatings::rate(mapDifficulty, rating.gWife, numMisses, m_osu->getScore()->getNumSliderBreaks());
+		m_osu->getScore()->setRating(rating.rating);
 
 		int scoreIndex = -1;
 		if (isComplete && !isZero && !isUnranked && !m_osu->getScore()->hasDied())
@@ -1767,6 +1786,29 @@ void OsuBeatmapStandard::onBeforeStop(bool quit)
 				scoreIndex = m_osu->getSongBrowser()->getDatabase()->addScore(m_selectedDifficulty2->getMD5Hash(), score);
 				if (scoreIndex == -1)
 					m_osu->getNotificationOverlay()->addNotification(UString::format("Failed saving score! md5hash.length() = %i", m_selectedDifficulty2->getMD5Hash().length()), 0xffff0000, false, 3.0f);
+				else
+				{
+					m_osu->getSongBrowser()->getDatabase()->getScoreRatings()->add(score.md5hash, score.unixTimestamp, rating);
+
+					// save per object hit data for ratings
+					OsuHitData::Play play;
+					play.md5hash = score.md5hash;
+					play.timestamp = score.unixTimestamp;
+					play.speed = score.speedMultiplier;
+					play.objects = m_osu->getScore()->getHitData();
+
+					bool isHitDataComplete = (play.objects.size() == numHitObjects);
+					for (size_t i=0; i<play.objects.size(); i++)
+					{
+						isHitDataComplete &= (play.objects[i].result != OsuHitData::RESULT_NONE);
+					}
+
+					if (!isHitDataComplete || !OsuHitData::append("hitdata.db", play))
+					{
+						debugLog("ERROR: Couldn't save hit data! complete = %i, objects = %i/%i\n", (int)isHitDataComplete, (int)play.objects.size(), numHitObjects);
+						m_osu->getNotificationOverlay()->addNotification("Score saved, but saving its hit data failed!", 0xffff0000, false, 3.0f);
+					}
+				}
 			}
 			debugLog("OsuBeatmapStandard::onBeforeStop() done.\n");
 		}
@@ -2566,6 +2608,29 @@ void OsuBeatmapStandard::updateStarCache()
 		engine->getResourceManager()->requestNextLoadAsync();
 		engine->getResourceManager()->loadResource(m_starCacheLoader);
 	}
+}
+
+void OsuBeatmapStandard::updateLiveRating()
+{
+	// NOTE: once the play is over, onBeforeStop() has already set the final rating
+	if (!m_osu_draw_statistics_rating_ref->getBool() || !m_bIsPlaying || m_selectedDifficulty2 == NULL || m_osu->getScore()->isUnranked()) return;
+
+	// NOTE: these must be the same as in onBeforeStop(), otherwise the rating would jump at the end
+	OsuLiveRater::State state;
+	state.map.filePath = m_selectedDifficulty2->getFilePath();
+	state.map.modsLegacy = m_osu->getScore()->getModsLegacy();
+	state.map.CS = getCS();
+	state.map.AR = getAR(false);
+	state.map.OD = getOD(false);
+	state.map.HP = getHP();
+	state.map.speed = m_osu->getSpeedMultiplier();
+	state.numObjects = m_osu->getScore()->getHitData().size();
+	state.gWife = m_osu->getScore()->getGWife();
+	state.numMisses = m_osu->getScore()->getNumMisses();
+	state.numSliderBreaks = m_osu->getScore()->getNumSliderBreaks();
+
+	if (m_liveRating->update(state))
+		m_osu->getScore()->setRating(m_liveRating->getRating());
 }
 
 void OsuBeatmapStandard::stopStarCacheLoader()

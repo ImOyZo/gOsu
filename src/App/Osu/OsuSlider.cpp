@@ -2045,6 +2045,8 @@ void OsuSlider::onHit(OsuScore::HIT result, long delta, bool startOrEnd, float t
 		else if (m_beatmap->isKey1Down() && m_beatmap->isLastKeyDownKey1())
 			m_iDownKey = 1;
 
+		m_beatmap->getOsu()->getScore()->recordHead(this, result, delta, targetDelta, targetAngle);
+
 		if (!m_beatmap->getOsu()->getModTarget())
 			m_beatmap->addHitResult(this, result, delta, false, false, true, false, true, true); // not end of combo, show in hiterrorbar, ignore for accuracy, increase combo, don't count towards score, depending on scorev2 ignore for health or not
 		else
@@ -2076,6 +2078,18 @@ void OsuSlider::onHit(OsuScore::HIT result, long delta, bool startOrEnd, float t
 		m_bStartFinished = true;
 		m_bEndFinished = true;
 		m_bFinished = true;
+
+		// ratings
+		{
+			int numPartsDropped = 0;
+			for (int i=0; i<m_clicks.size(); i++)
+			{
+				if (!m_clicks[i].successful)
+					numPartsDropped++;
+			}
+
+			m_beatmap->getOsu()->getScore()->recordSliderEnd(this, m_startResult, m_clicks.size(), numPartsDropped, !m_bHeldTillEnd);
+		}
 
 		if (!isEndResultFromStrictTrackingMod)
 		{

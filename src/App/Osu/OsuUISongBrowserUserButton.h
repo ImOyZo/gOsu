@@ -12,6 +12,8 @@
 
 class ConVar;
 
+#include "OsuRating.h"
+
 class Osu;
 
 class OsuUISongBrowserUserButton : public CBaseUIButton
@@ -38,7 +40,11 @@ private:
 	float m_fAcc;
 	int m_iLevel;
 	float m_fPercentToNextLevel;
+	OsuRating::Ratings m_rating;
+	UString m_sRatingPlayerName;
+	bool m_bIsRatingComplete;
 
+	bool m_bIsPPDelta; // otherwise it's a rating
 	float m_fPPDelta;
 	float m_fPPDeltaAnim;
 

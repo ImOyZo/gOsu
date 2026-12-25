@@ -12,6 +12,7 @@
 
 #include "Osu.h"
 #include "OsuDifficultyCalculator.h"
+#include "OsuRating.h"
 
 class Osu;
 class OsuBeatmap;
@@ -434,7 +435,7 @@ public:
 	void kill() {m_bDead = true;}
 	void revive() {m_bDead = false;}
 
-	void setBeatmapDifficulty(OsuDatabaseBeatmap *diff2, float AR, float CS, float OD, float HP, float speedMultiplier, bool hidden, bool relax, bool autopilot, bool touchDevice);
+	void setBeatmapDifficulty(OsuDatabaseBeatmap *diff2, float AR, float CS, float OD, float HP, float speedMultiplier, bool hidden, bool relax, bool autopilot, bool touchDevice, bool calculateRating = false);
 
 	OsuDifficultyCalculator::BeatmapDiffcalcData createBeatmapDiffcalcData(std::vector<OsuDifficultyHitObject> &loadedDifficultyHitObjects);
 
@@ -445,6 +446,8 @@ public:
 	inline double getPPv2() const {return m_pp.load();} // NOTE: pp with currently active mods (runtime mods)
 
 	inline long getLengthMS() const {return m_iLengthMS.load();}
+
+	inline const OsuRating::Ratings &getRating() const {return m_rating;} // NOTE: only valid while isAsyncReady()
 
 	inline const std::vector<double> &getAimStrains() const {return m_aimStrains;}
 	inline const std::vector<double> &getSpeedStrains() const {return m_speedStrains;}
@@ -471,12 +474,15 @@ private:
 	bool m_bRelax;
 	bool m_bAutopilot;
 	bool m_bTouchDevice;
+	bool m_bCalculateRating;
 
 	std::atomic<double> m_totalStars;
 	std::atomic<OsuDifficultyCalculator::DifficultyAttributes> m_difficultyAttributes;
 	std::atomic<double> m_pp;
 
 	std::atomic<long> m_iLengthMS;
+
+	OsuRating::Ratings m_rating;
 
 	std::vector<double> m_aimStrains;
 	std::vector<double> m_speedStrains;

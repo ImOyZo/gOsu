@@ -1062,6 +1062,7 @@ void OsuCircle::onHit(OsuScore::HIT result, long delta, float targetDelta, float
 	}
 
 	// add it, and we are finished
+	m_beatmap->getOsu()->getScore()->recordHead(this, result, delta, targetDelta, targetAngle);
 	addHitResult(result, delta, m_bIsEndOfCombo, m_vRawPos, targetDelta, targetAngle);
 	m_bFinished = true;
 }

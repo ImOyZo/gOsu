@@ -20,6 +20,7 @@
 
 #include "OsuBeatmap.h"
 #include "OsuDatabaseBeatmap.h"
+#include "OsuScoreRatings.h"
 
 ConVar osu_rich_presence("osu_rich_presence", true, FCVAR_NONE, OsuRichPresence::onRichPresenceChange);
 ConVar osu_rich_presence_dynamic_windowtitle("osu_rich_presence_dynamic_windowtitle", true, FCVAR_NONE, "should the window title show the currently playing beatmap Artist - Title and [Difficulty] name");
@@ -77,8 +78,8 @@ void OsuRichPresence::onPlayEnd(Osu *osu, bool quit)
 		{
 			// e.g.: 230pp 900x 95.50% HDHRDT 6*
 
-			// pp
-			UString scoreInfo = UString::format("%ipp", (int)(std::round(osu->getScore()->getPPv2())));
+			// rating (or pp)
+			UString scoreInfo = (OsuScoreRatings::isPPShown() ? UString::format("%ipp", (int)(std::round(osu->getScore()->getPPv2()))) : UString::format("Rating %.1f", osu->getScore()->getRating().overall));
 
 			// max combo
 			scoreInfo.append(UString::format(" %ix", osu->getScore()->getComboMax()));
@@ -112,8 +113,9 @@ void OsuRichPresence::setStatus(Osu *osu, UString status, bool force)
 	// discord
 	discord->setRichPresence("largeImageKey", "logo_512", true);
 	discord->setRichPresence("smallImageKey", "logo_discord_512_blackfill", true);
-	discord->setRichPresence("largeImageText", osu_rich_presence_discord_show_totalpp.getBool() ? "Top = Status / Recent Play; Bottom = Total weighted pp (McOsu scores only!)" : "", true);
-	discord->setRichPresence("smallImageText", osu_rich_presence_discord_show_totalpp.getBool() ? "Total weighted pp only work after the database has been loaded!" : "", true);
+	const bool isPPShown = OsuScoreRatings::isPPShown();
+	discord->setRichPresence("largeImageText", osu_rich_presence_discord_show_totalpp.getBool() ? (isPPShown ? "Top = Status / Recent Play; Bottom = Total weighted pp (McOsu scores only!)" : "Top = Status / Recent Play; Bottom = Player rating") : "", true);
+	discord->setRichPresence("smallImageText", osu_rich_presence_discord_show_totalpp.getBool() ? (isPPShown ? "Total weighted pp only work after the database has been loaded!" : "The player rating only works after the database has been loaded!") : "", true);
 	discord->setRichPresence(KEY_DISCORD_DETAILS, status);
 
 	if (osu != NULL)
@@ -123,9 +125,19 @@ void OsuRichPresence::setStatus(Osu *osu, UString status, bool force)
 			if (m_name_ref == NULL)
 				m_name_ref = convar->getConVarByName("name");
 
-			const int ppRounded = (int)(std::round(osu->getSongBrowser()->getDatabase()->calculatePlayerStats(m_name_ref->getString()).pp));
-			if (ppRounded > 0)
-				discord->setRichPresence(KEY_DISCORD_STATUS, UString::format("%ipp (Mc)", ppRounded));
+			OsuDatabase *db = osu->getSongBrowser()->getDatabase();
+			if (isPPShown)
+			{
+				const int ppRounded = (int)(std::round(db->calculatePlayerStats(m_name_ref->getString()).pp));
+				if (ppRounded > 0)
+					discord->setRichPresence(KEY_DISCORD_STATUS, UString::format("%ipp (Mc)", ppRounded));
+			}
+			else
+			{
+				const double rating = db->getScoreRatings()->getPlayerRating(m_name_ref->getString()).overall;
+				if (rating > 0.0)
+					discord->setRichPresence(KEY_DISCORD_STATUS, UString::format("Rating %.1f", rating));
+			}
 		}
 	}
 	else if (force && status.length() < 1)

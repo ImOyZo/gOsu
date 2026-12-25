@@ -17,6 +17,7 @@
 #include "OsuFile.h"
 #include "OsuReplay.h"
 #include "OsuScore.h"
+#include "OsuScoreRatings.h"
 #include "OsuNotificationOverlay.h"
 
 #include "OsuDatabaseBeatmap.h"
@@ -58,7 +59,7 @@ ConVar osu_scores_legacy_enabled("osu_scores_legacy_enabled", true, FCVAR_NONE, 
 ConVar osu_scores_custom_enabled("osu_scores_custom_enabled", true, FCVAR_NONE, "load custom scores.db");
 ConVar osu_scores_custom_version("osu_scores_custom_version", 20210110, FCVAR_NONE, "maximum supported custom scores.db/scoresvr.db version");
 ConVar osu_scores_save_immediately("osu_scores_save_immediately", true, FCVAR_NONE, "write scores.db as soon as a new score is added");
-ConVar osu_scores_sort_by_pp("osu_scores_sort_by_pp", true, FCVAR_NONE, "display pp in score browser instead of score");
+ConVar osu_scores_sort_by_pp("osu_scores_sort_by_pp", true, FCVAR_NONE, "display rating (and pp) in score browser instead of score");
 ConVar osu_scores_bonus_pp("osu_scores_bonus_pp", true, FCVAR_NONE, "whether to add bonus pp to total (real) pp or not");
 ConVar osu_scores_rename("osu_scores_rename");
 ConVar osu_scores_export("osu_scores_export");
@@ -204,6 +205,41 @@ struct SortScoreByAccuracy : public OsuDatabase::SCORE_SORTING_COMPARATOR
 
 		return score1 > score2;
 	}
+};
+
+struct SortScoreByRating : public OsuDatabase::SCORE_SORTING_COMPARATOR
+{
+	SortScoreByRating(const OsuScoreRatings *scoreRatings) {ratings = scoreRatings;}
+	virtual ~SortScoreByRating() {;}
+	bool operator() (OsuDatabase::Score const &a, OsuDatabase::Score const &b) const
+	{
+		// first: rating (scores without one are last)
+		const OsuScoreRatings::Entry *entry1 = ratings->find(a.md5hash, a.unixTimestamp);
+		const OsuScoreRatings::Entry *entry2 = ratings->find(b.md5hash, b.unixTimestamp);
+		const double rating1 = (entry1 != NULL ? entry1->rating.overall : -1.0);
+		const double rating2 = (entry2 != NULL ? entry2->rating.overall : -1.0);
+		if (rating1 != rating2)
+			return rating1 > rating2;
+
+		// second: score
+		unsigned long long score1 = a.score;
+		unsigned long long score2 = b.score;
+
+		// third: time
+		if (score1 == score2)
+		{
+			score1 = a.unixTimestamp;
+			score2 = b.unixTimestamp;
+		}
+
+		// strict weak ordering!
+		if (score1 == score2)
+			return a.sortHack > b.sortHack;
+
+		return score1 > score2;
+	}
+
+	const OsuScoreRatings *ratings;
 };
 
 struct SortScoreByPP : public OsuDatabase::SCORE_SORTING_COMPARATOR
@@ -393,6 +429,8 @@ OsuDatabase::OsuDatabase(Osu *osu)
 	m_iCurRawBeatmapLoadIndex = 0;
 	m_bRawBeatmapLoadScheduled = false;
 
+	m_scoreRatings = new OsuScoreRatings(this);
+
 	m_prevPlayerStats.pp = 0.0f;
 	m_prevPlayerStats.accuracy = 0.0f;
 	m_prevPlayerStats.numScoresWithPP = 0;
@@ -405,6 +443,7 @@ OsuDatabase::OsuDatabase(Osu *osu)
 	m_scoreSortingMethods.push_back({"Sort By Date", new SortScoreByDate()});
 	m_scoreSortingMethods.push_back({"Sort By Misses", new SortScoreByMisses()});
 	m_scoreSortingMethods.push_back({"Sort By pp (Mc)", new SortScoreByPP()});
+	m_scoreSortingMethods.push_back({"Sort By Rating", new SortScoreByRating(m_scoreRatings)});
 	m_scoreSortingMethods.push_back({"Sort By Score", new SortScoreByScore()});
 	m_scoreSortingMethods.push_back({"Sort By Unstable Rate (Mc)", new SortScoreByUnstableRate()});
 }
@@ -412,6 +451,7 @@ OsuDatabase::OsuDatabase(Osu *osu)
 OsuDatabase::~OsuDatabase()
 {
 	SAFE_DELETE(m_importTimer);
+	SAFE_DELETE(m_scoreRatings);
 
 	for (int i=0; i<m_databaseBeatmaps.size(); i++)
 	{
@@ -502,6 +542,7 @@ void OsuDatabase::cancel()
 void OsuDatabase::save()
 {
 	saveScores();
+	m_scoreRatings->save();
 	saveCollections();
 	saveStars();
 }
@@ -516,6 +557,12 @@ OsuDatabaseBeatmap *OsuDatabase::addBeatmap(UString beatmapFolderPath)
 	return beatmap;
 }
 
+void OsuDatabase::forceScoreUpdateOnNextCalculatePlayerStats()
+{
+	m_bDidScoresChangeForStats = true;
+	m_scoreRatings->onScoresChanged();
+}
+
 int OsuDatabase::addScore(std::string beatmapMD5Hash, OsuDatabase::Score score)
 {
 	if (beatmapMD5Hash.length() != 32)
@@ -528,7 +575,7 @@ int OsuDatabase::addScore(std::string beatmapMD5Hash, OsuDatabase::Score score)
 	sortScores(beatmapMD5Hash);
 
 	m_bDidScoresChangeForSave = true;
-	m_bDidScoresChangeForStats = true;
+	forceScoreUpdateOnNextCalculatePlayerStats();
 
 	if (osu_scores_save_immediately.getBool())
 		saveScores();
@@ -595,7 +642,7 @@ void OsuDatabase::deleteScore(std::string beatmapMD5Hash, uint64_t scoreUnixTime
 			m_scores[beatmapMD5Hash].erase(m_scores[beatmapMD5Hash].begin() + i);
 
 			m_bDidScoresChangeForSave = true;
-			m_bDidScoresChangeForStats = true;
+			forceScoreUpdateOnNextCalculatePlayerStats();
 
 			//debugLog("Deleted score for %s at %llu\n", beatmapMD5Hash.c_str(), scoreUnixTimestamp);
 
@@ -604,9 +651,9 @@ void OsuDatabase::deleteScore(std::string beatmapMD5Hash, uint64_t scoreUnixTime
 	}
 }
 
-void OsuDatabase::sortScores(std::string beatmapMD5Hash)
+bool OsuDatabase::sortScores(std::string beatmapMD5Hash)
 {
-	if (beatmapMD5Hash.length() != 32 || m_scores[beatmapMD5Hash].size() < 2) return;
+	if (beatmapMD5Hash.length() != 32 || m_scores[beatmapMD5Hash].size() < 2) return false;
 
 	for (int i=0; i<m_scoreSortingMethods.size(); i++)
 	{
@@ -623,12 +670,16 @@ void OsuDatabase::sortScores(std::string beatmapMD5Hash)
 			COMPARATOR_WRAPPER comparatorWrapper;
 			comparatorWrapper.comp = m_scoreSortingMethods[i].comparator;
 
-			std::sort(m_scores[beatmapMD5Hash].begin(), m_scores[beatmapMD5Hash].end(), comparatorWrapper);
-			return;
+			std::vector<Score> &scores = m_scores[beatmapMD5Hash];
+			if (std::is_sorted(scores.begin(), scores.end(), comparatorWrapper)) return false;
+
+			std::sort(scores.begin(), scores.end(), comparatorWrapper);
+			return true;
 		}
 	}
 
 	debugLog("ERROR: Invalid score sortingtype \"%s\"\n", m_osu_songbrowser_scores_sortingtype_ref->getString().toUtf8());
+	return false;
 }
 
 bool OsuDatabase::addCollection(UString collectionName)
@@ -2267,6 +2318,8 @@ void OsuDatabase::loadScores()
 		}
 	}
 
+	m_scoreRatings->load();
+
 	// load legacy osu scores
 	if (osu_scores_legacy_enabled.getBool())
 	{
@@ -2992,7 +3045,7 @@ void OsuDatabase::onScoresRename(UString args)
 		m_osu->getNotificationOverlay()->addNotification(UString::format("Renamed %i scores.", numRenamedScores));
 
 		m_bDidScoresChangeForSave = true;
-		m_bDidScoresChangeForStats = true;
+		forceScoreUpdateOnNextCalculatePlayerStats();
 	}
 }
 

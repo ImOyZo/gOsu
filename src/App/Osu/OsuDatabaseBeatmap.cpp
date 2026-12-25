@@ -2014,6 +2014,7 @@ OsuDatabaseBeatmapStarCalculator::OsuDatabaseBeatmapStarCalculator() : Resource(
 	m_bRelax = false;
 	m_bAutopilot = false;
 	m_bTouchDevice = false;
+	m_bCalculateRating = false;
 
 	m_totalStars = 0.0;
 	m_difficultyAttributes = OsuDifficultyCalculator::DifficultyAttributes{};
@@ -2047,6 +2048,7 @@ void OsuDatabaseBeatmapStarCalculator::initAsync()
 	m_totalStars = 0.0;
 	m_difficultyAttributes = OsuDifficultyCalculator::DifficultyAttributes{};
 	m_pp = 0.0;
+	m_rating = OsuRating::Ratings();
 
 	m_iLengthMS = 0;
 
@@ -2077,7 +2079,10 @@ void OsuDatabaseBeatmapStarCalculator::initAsync()
 		OsuDifficultyCalculator::BeatmapDiffcalcData beatmapData = createBeatmapDiffcalcData(diffres.diffobjects);
 		OsuDifficultyCalculator::DifficultyAttributes attributes{};
 		
-		m_totalStars = OsuDifficultyCalculator::calculateDifficultyAttributes(attributes, beatmapData, -1, &m_aimStrains, &m_speedStrains, m_bDead);
+		OsuRating::MapDifficulty mapDifficulty;
+		m_totalStars = OsuDifficultyCalculator::calculateDifficultyAttributes(attributes, beatmapData, -1, &m_aimStrains, &m_speedStrains, m_bDead, (m_bCalculateRating ? &mapDifficulty : NULL));
+		if (m_bCalculateRating && !m_bDead.load())
+			m_rating = OsuRating::rate(mapDifficulty, OsuRating::getConfig()["map_goal"], false, OsuRating::getConfig());
 
 		m_difficultyAttributes = attributes;
 
@@ -2122,7 +2127,7 @@ OsuDifficultyCalculator::BeatmapDiffcalcData OsuDatabaseBeatmapStarCalculator::c
 	return beatmapData;
 }
 
-void OsuDatabaseBeatmapStarCalculator::setBeatmapDifficulty(OsuDatabaseBeatmap *diff2, float AR, float CS, float OD, float HP, float speedMultiplier, bool hidden, bool relax, bool autopilot, bool touchDevice)
+void OsuDatabaseBeatmapStarCalculator::setBeatmapDifficulty(OsuDatabaseBeatmap *diff2, float AR, float CS, float OD, float HP, float speedMultiplier, bool hidden, bool relax, bool autopilot, bool touchDevice, bool calculateRating)
 {
 	m_diff2 = diff2;
 
@@ -2137,4 +2142,5 @@ void OsuDatabaseBeatmapStarCalculator::setBeatmapDifficulty(OsuDatabaseBeatmap *
 	m_bRelax = relax;
 	m_bAutopilot = autopilot;
 	m_bTouchDevice = touchDevice;
+	m_bCalculateRating = calculateRating;
 }

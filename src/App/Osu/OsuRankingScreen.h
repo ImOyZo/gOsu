@@ -56,8 +56,8 @@ private:
 	void setGrade(OsuScore::GRADE grade);
 	void setIndex(int index);
 
-	UString getPPString();
-	Vector2 getPPPosRaw();
+	bool isPPShown(); // otherwise the rating is shown in its place
+	bool hasRating();
 	Vector2 getPPPosCenterRaw();
 
 	ConVar *m_osu_scores_enabled;
@@ -84,6 +84,9 @@ private:
 	float m_fStarsTomAim;
 	float m_fStarsTomSpeed;
 	float m_fPPv2;
+	float m_fGWife; // < 0 if it is unknown
+	bool m_bIsGWifeEstimated;
+	OsuRating::Ratings m_rating; // overall is 0 if it is unknown
 
 	float m_fSpeedMultiplier;
 	float m_fCS;

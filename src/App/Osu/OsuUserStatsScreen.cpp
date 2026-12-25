@@ -30,6 +30,7 @@
 #include "OsuMultiplayer.h"
 #include "OsuDatabase.h"
 #include "OsuDatabaseBeatmap.h"
+#include "OsuScoreRatings.h"
 
 #include "OsuUIContextMenu.h"
 #include "OsuUISongBrowserScoreButton.h"
@@ -312,6 +313,9 @@ OsuUserStatsScreen::OsuUserStatsScreen(Osu *osu) : OsuScreenBackable(osu)
 	m_bRecalculatingPP = false;
 	m_backgroundPPRecalculator = NULL;
 
+	m_bIsPPShown = OsuScoreRatings::isPPShown();
+	m_iScoreRatingsRevision = 0;
+
 	// TODO: (statistics panel with values (how many plays, average UR/offset+-/score/pp/etc.))
 }
 
@@ -380,6 +384,20 @@ void OsuUserStatsScreen::update()
 		}
 		else
 			return; // don't update rest of UI while recalcing
+	}
+
+	// rate scores in the background (e.g. those which were just imported)
+	OsuScoreRatings *scoreRatings = m_osu->getSongBrowser()->getDatabase()->getScoreRatings();
+	if (scoreRatings->update(""))
+		m_userButton->updateUserStats();
+
+	// NOTE: not while the context menu is open, since that belongs to one of the buttons
+	if (!m_contextMenu->isVisible())
+	{
+		const bool isPPShown = OsuScoreRatings::isPPShown();
+		const bool areThereNewRatings = (m_iScoreRatingsRevision != scoreRatings->getRevision() && scoreRatings->getNumScoresLeft() < 1);
+		if (m_bIsPPShown != isPPShown || (!isPPShown && areThereNewRatings))
+			rebuildScoreButtons(m_name_ref->getString());
 	}
 
 	m_contextMenu->update();
@@ -466,10 +484,24 @@ void OsuUserStatsScreen::rebuildScoreButtons(UString playerName)
 	m_scoreButtons.clear();
 
 	OsuDatabase *db = m_osu->getSongBrowser()->getDatabase();
-	std::vector<OsuDatabase::Score*> scores = db->getPlayerPPScores(playerName).ppScores;
-	for (int i=scores.size()-1; i>=std::max(0, (int)scores.size() - osu_ui_top_ranks_max.getInt()); i--)
+
+	m_bIsPPShown = OsuScoreRatings::isPPShown();
+	m_iScoreRatingsRevision = db->getScoreRatings()->getRevision();
+	m_ppVersionInfoLabel->setVisible(m_bIsPPShown);
+
+	// best first
+	std::vector<const OsuDatabase::Score*> scores;
+	if (m_bIsPPShown)
 	{
-		const float weight = OsuDatabase::getWeightForIndex(scores.size()-1-i);
+		const std::vector<OsuDatabase::Score*> ppScores = db->getPlayerPPScores(playerName).ppScores;
+		scores.assign(ppScores.rbegin(), ppScores.rend());
+	}
+	else
+		scores = db->getScoreRatings()->getPlayerTopScores(playerName);
+
+	for (int i=0; i<std::min((int)scores.size(), osu_ui_top_ranks_max.getInt()); i++)
+	{
+		const float weight = OsuDatabase::getWeightForIndex(i);
 
 		const OsuDatabaseBeatmap *diff = db->getBeatmapDifficulty(scores[i]->md5hash);
 
@@ -485,7 +517,7 @@ void OsuUserStatsScreen::rebuildScoreButtons(UString playerName)
 		}
 
 		OsuUISongBrowserScoreButton *button = new OsuUISongBrowserScoreButton(m_osu, m_contextMenu, 0, 0, 300, 100, UString(scores[i]->md5hash.c_str()), OsuUISongBrowserScoreButton::STYLE::TOP_RANKS);
-		button->setScore(*scores[i], NULL, scores.size()-i, title, weight);
+		button->setScore(*scores[i], NULL, i+1, title, weight);
 		button->setClickCallback( fastdelegate::MakeDelegate(this, &OsuUserStatsScreen::onScoreClicked) );
 
 		m_scoreButtons.push_back(button);
@@ -548,11 +580,15 @@ void OsuUserStatsScreen::onMenuClicked(CBaseUIButton *button)
 	m_contextMenu->setRelPos(m_menuButton->getPos() + Vector2(0, m_menuButton->getSize().y));
 	m_contextMenu->begin();
 	{
-		m_contextMenu->addButton("Recalculate pp", 1);
-		CBaseUIButton *spacer = m_contextMenu->addButton("---");
-		spacer->setEnabled(false);
-		spacer->setTextColor(0xff888888);
-		spacer->setTextDarkColor(0xff000000);
+		CBaseUIButton *spacer = NULL;
+		if (OsuScoreRatings::isPPShown())
+		{
+			m_contextMenu->addButton("Recalculate pp", 1);
+			spacer = m_contextMenu->addButton("---");
+			spacer->setEnabled(false);
+			spacer->setTextColor(0xff888888);
+			spacer->setTextDarkColor(0xff000000);
+		}
 		{
 			UString importText = "Import osu! Scores of \"";
 			importText.append(m_name_ref->getString());
@@ -899,7 +935,7 @@ void OsuUserStatsScreen::updateLayout()
 	m_scores->setScrollSizeToContent();
 
 	const int userButtonHeight = m_scores->getPos().y*0.6f;
-	m_userButton->setSize(userButtonHeight*3.5f, userButtonHeight);
+	m_userButton->setSize(userButtonHeight*3.9f, userButtonHeight);
 	m_userButton->setPos(m_osu->getScreenWidth()/2 - m_userButton->getSize().x/2, m_scores->getPos().y/2 - m_userButton->getSize().y/2);
 
 	m_menuButton->setSize(userButtonHeight*0.9f, userButtonHeight*0.9f);

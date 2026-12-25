@@ -73,6 +73,9 @@ private:
 
 	UString m_sCopyAllScoresFromUser;
 
+	bool m_bIsPPShown;
+	int m_iScoreRatingsRevision;
+
 	bool m_bRecalculatingPP;
 	OsuUserStatsScreenBackgroundPPRecalculator *m_backgroundPPRecalculator;
 };

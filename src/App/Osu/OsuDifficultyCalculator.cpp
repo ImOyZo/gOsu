@@ -22,6 +22,7 @@ ConVar osu_stars_slider_curve_points_separation("osu_stars_slider_curve_points_s
 
 #include "OsuLazerAdapter.h"
 #include "OsuLazerDifficulty.h"
+#include "OsuRating.h"
 #include "OsuLazerPerformance.h"
 
 #include <climits> // for INT_MAX
@@ -306,6 +307,22 @@ OsuDifficultyCalculator::BeatmapDiffcalcData::BeatmapDiffcalcData(const OsuDatab
 		playableLength = beatmap->getLengthMS();
 }
 
+static OsuRating::MapDifficulty calculateMapDifficultyForObjects(const std::vector<OsuLazer::Object> &objects, const OsuDifficultyCalculator::BeatmapDiffcalcData &beatmapData)
+{
+	OsuLazer::Mods mods;
+	mods.Hidden = beatmapData.hidden;
+	mods.Relax = beatmapData.relax;
+	mods.Autopilot = beatmapData.autopilot;
+	return OsuRating::calculate(objects, mods, OsuRating::getConfig());
+}
+
+OsuRating::MapDifficulty OsuDifficultyCalculator::calculateMapDifficulty(const BeatmapDiffcalcData &beatmapData, const std::atomic<bool> &dead)
+{
+	const std::vector<OsuLazer::Object> objects = OsuLazer::preprocess(beatmapData, dead);
+	if (dead.load()) return OsuRating::MapDifficulty();
+	return calculateMapDifficultyForObjects(objects, beatmapData);
+}
+
 double OsuDifficultyCalculator::calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex, std::vector<double> *outAimStrains, std::vector<double> *outSpeedStrains)
 {
 	std::atomic<bool> dead;
@@ -313,7 +330,7 @@ double OsuDifficultyCalculator::calculateDifficultyAttributes(DifficultyAttribut
 	return calculateDifficultyAttributes(outAttributes, beatmapData, upToObjectIndex, outAimStrains, outSpeedStrains, dead);
 }
 
-double OsuDifficultyCalculator::calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex, std::vector<double> *outAimStrains, std::vector<double> *outSpeedStrains, const std::atomic<bool> &dead)
+double OsuDifficultyCalculator::calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex, std::vector<double> *outAimStrains, std::vector<double> *outSpeedStrains, const std::atomic<bool> &dead, OsuRating::MapDifficulty *outMapDifficulty)
 {
 	outAttributes.clear();
 	OsuLazer::Mods mods;
@@ -330,6 +347,12 @@ double OsuDifficultyCalculator::calculateDifficultyAttributes(DifficultyAttribut
 
 	auto result = OsuLazer::Difficulty::calculate(objects, mods, dead);
 	if (dead.load()) return 0.0;
+
+	if (outMapDifficulty != NULL)
+	{
+		*outMapDifficulty = calculateMapDifficultyForObjects(objects, beatmapData);
+		if (dead.load()) return 0.0;
+	}
 
 	const size_t objectCount = upToObjectIndex < 0
 		? beatmapData.sortedHitObjects.size()

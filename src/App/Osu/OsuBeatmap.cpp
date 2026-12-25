@@ -1423,6 +1423,10 @@ bool OsuBeatmap::play()
 		// move temp result data into beatmap
 		m_iRandomSeed = result.randomSeed;
 		m_hitobjects = std::move(result.hitobjects);
+		for (int i=0; i<m_hitobjects.size(); i++)
+		{
+			m_hitobjects[i]->setIndex(i);
+		}
 		m_breaks = std::move(result.breaks);
 		m_osu->getSkin()->setBeatmapComboColors(std::move(result.combocolors)); // update combo colors in skin
 

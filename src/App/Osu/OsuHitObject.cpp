@@ -315,6 +315,7 @@ OsuHitObject::OsuHitObject(long time, int sampleType, int comboNumber, bool isEn
 	m_hitresultanim2.time = -9999.0f;
 
 	m_iSortHack = sortHackCounter++;
+	m_iIndex = 0;
 }
 
 void OsuHitObject::draw2(Graphics *g)
@@ -530,6 +531,8 @@ void OsuHitObject::addHitResult(OsuScore::HIT result, long delta, bool isEndOfCo
 
 		m_beatmap->getOsu()->getHUD()->addTarget(targetDelta, targetAngle);
 	}
+
+	m_beatmap->getOsu()->getScore()->recordResult(this, result);
 
 	const OsuScore::HIT returnedHit = m_beatmap->addHitResult(this, result, delta, isEndOfCombo, ignoreOnHitErrorBar, false, ignoreCombo, false, ignoreHealth);
 

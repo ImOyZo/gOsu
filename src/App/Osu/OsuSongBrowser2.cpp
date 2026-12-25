@@ -36,6 +36,7 @@
 #include "OsuOptionsMenu.h"
 #include "OsuKeyBindings.h"
 #include "OsuRichPresence.h"
+#include "OsuScoreRatings.h"
 
 #include "OsuDatabaseBeatmap.h"
 
@@ -582,6 +583,7 @@ OsuSongBrowser2::OsuSongBrowser2(Osu *osu) : OsuScreenBackable(osu)
 
 	// beatmap database
 	m_db = new OsuDatabase(m_osu);
+	m_iScoreRatingsRevision = 0;
 	m_bBeatmapRefreshScheduled = true;
 
 	// behaviour
@@ -1230,6 +1232,21 @@ void OsuSongBrowser2::update()
 				m_bOnAfterSortingOrGroupChangeUpdateScheduled = false;
 				onAfterSortingOrGroupChangeUpdateInt(m_bOnAfterSortingOrGroupChangeUpdateScheduledAutoScroll);
 			}
+		}
+	}
+
+	// rate scores in the background
+	{
+		const OsuDatabaseBeatmap *diff2 = (m_selectedBeatmap != NULL ? m_selectedBeatmap->getSelectedDifficulty2() : NULL);
+		if (m_db->getScoreRatings()->update(diff2 != NULL ? diff2->getMD5Hash() : ""))
+			m_userButton->updateUserStats();
+
+		// NOTE: not while the context menu is open, since that would then belong to a different score
+		if (m_iScoreRatingsRevision != m_db->getScoreRatings()->getRevision() && !m_contextMenu->isVisible())
+		{
+			m_iScoreRatingsRevision = m_db->getScoreRatings()->getRevision();
+			if (diff2 != NULL && osu_songbrowser_scores_sortingtype.getString() == "Sort By Rating" && m_db->sortScores(diff2->getMD5Hash()))
+				rebuildScoreButtons();
 		}
 	}
 
@@ -2883,7 +2900,7 @@ void OsuSongBrowser2::updateLayout()
 	}
 
 	const int userButtonHeight = m_bottombar->getSize().y*0.9f;
-	m_userButton->setSize(userButtonHeight*3.5f, userButtonHeight);
+	m_userButton->setSize(userButtonHeight*3.9f, userButtonHeight);
 	m_userButton->setRelPos(std::max(m_bottombar->getSize().x/2 - m_userButton->getSize().x/2, m_bottombarNavButtons[m_bottombarNavButtons.size()-1]->getRelPos().x + m_bottombarNavButtons[m_bottombarNavButtons.size()-1]->getSize().x + 10), m_bottombar->getSize().y - m_userButton->getSize().y - 1);
 
 	if (m_ppVersionInfoLabel != NULL)
@@ -3154,6 +3171,8 @@ void OsuSongBrowser2::onDatabaseLoadingFinished()
 	m_beatmaps = std::vector<OsuDatabaseBeatmap*>(m_db->getDatabaseBeatmaps()); // having a copy of the vector in here is actually completely unnecessary
 
 	debugLog("OsuSongBrowser2::onDatabaseLoadingFinished() : %i beatmaps.\n", m_beatmaps.size());
+
+	m_db->getScoreRatings()->onBeatmapsChanged();
 
 	// initialize all collection (grouped) buttons
 	{
@@ -3507,6 +3526,8 @@ void OsuSongBrowser2::onSortScoresClicked(CBaseUIButton *button)
 		const std::vector<OsuDatabase::SCORE_SORTING_METHOD> &scoreSortingMethods = m_db->getScoreSortingMethods();
 		for (size_t i=0; i<scoreSortingMethods.size(); i++)
 		{
+			if (scoreSortingMethods[i].name == "Sort By pp (Mc)" && !OsuScoreRatings::isPPShown() && scoreSortingMethods[i].name != osu_songbrowser_scores_sortingtype.getString()) continue;
+
 			CBaseUIButton *button = m_contextMenu->addButton(scoreSortingMethods[i].name);
 			if (scoreSortingMethods[i].name == osu_songbrowser_scores_sortingtype.getString())
 				button->setTextBrightColor(0xff00ff00);
@@ -4372,7 +4393,7 @@ void OsuSongBrowser2::recalculateStarsForSelectedBeatmap(bool force)
 		const bool autopilot = m_osu->getModAutopilot();
 		const bool touchdevice = m_osu->getModTD();
 
-		m_dynamicStarCalculator->setBeatmapDifficulty(m_selectedBeatmap->getSelectedDifficulty2(), AR, CS, OD, HP, speedMultiplier, hidden, relax, autopilot, touchdevice);
+		m_dynamicStarCalculator->setBeatmapDifficulty(m_selectedBeatmap->getSelectedDifficulty2(), AR, CS, OD, HP, speedMultiplier, hidden, relax, autopilot, touchdevice, true);
 
 		engine->getResourceManager()->requestNextLoadAsync();
 		engine->getResourceManager()->loadResource(m_dynamicStarCalculator);

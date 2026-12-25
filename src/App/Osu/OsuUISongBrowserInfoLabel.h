@@ -57,6 +57,7 @@ private:
 	UString buildSubTitleString();
 	UString buildSongInfoString();
 	UString buildDiffInfoString();
+	UString buildRatingString();
 	UString buildOffsetInfoString();
 
 	ConVar *m_osu_debug_ref;

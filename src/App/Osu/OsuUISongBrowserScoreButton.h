@@ -12,6 +12,7 @@
 
 #include "OsuScore.h"
 #include "OsuDatabase.h"
+#include "OsuScoreRatings.h"
 
 class Osu;
 class OsuSkinImage;
@@ -53,6 +54,11 @@ public:
 	inline int getIndex() const {return m_iScoreIndexNumber;}
 
 private:
+	static bool isFullCombo(const OsuDatabase::Score &score);
+
+	void updateRating();
+	void updateScoreStrings(const OsuScoreRatings::Entry *entry);
+
 	static ConVar *m_osu_scores_sort_by_pp_ref;
 	static ConVar *m_osu_mods_ref;
 	static ConVar *m_osu_speed_override_ref;
@@ -115,6 +121,9 @@ private:
 	UString m_sScoreWeight;
 
 	std::vector<UString> m_tooltipLines;
+	float m_fWeight;
+	bool m_bHasRating;
+	bool m_bIsPPShown;
 	UString m_sScoreDateTime;
 };
 

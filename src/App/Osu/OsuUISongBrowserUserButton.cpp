@@ -19,6 +19,7 @@
 #include "OsuTooltipOverlay.h"
 #include "OsuSongBrowser2.h"
 #include "OsuDatabase.h"
+#include "OsuScoreRatings.h"
 
 // NOTE: selected username is stored in m_sText
 
@@ -38,6 +39,9 @@ OsuUISongBrowserUserButton::OsuUISongBrowserUserButton(Osu *osu) : CBaseUIButton
 	m_iLevel = 0;
 	m_fPercentToNextLevel = 0.0f;
 
+	m_bIsRatingComplete = false;
+
+	m_bIsPPDelta = false;
 	m_fPPDelta = 0.0f;
 	m_fPPDeltaAnim = 0.0f;
 
@@ -119,12 +123,14 @@ void OsuUISongBrowserUserButton::draw(Graphics *g)
 
 	if (m_osu_scores_enabled_ref->getBool())
 	{
-		// draw performance (pp), and accuracy
+		// draw rating (or performance (pp) with the rating on the right side), and accuracy
+		const bool isPPShown = OsuScoreRatings::isPPShown();
 		McFont *performanceFont = m_osu->getSubTitleFont();
 		const float performanceScale = 0.3f;
 		g->pushTransform();
 		{
-			UString performanceString = UString::format("Performance: %ipp", (int)std::round(m_fPP));
+			const UString ratingString = UString::format("Rating: %.1f", m_rating.overall);
+			UString performanceString = (isPPShown ? UString::format("Performance: %ipp", (int)std::round(m_fPP)) : ratingString);
 			UString accuracyString = UString::format("Accuracy: %.2f%%", m_fAcc*100.0f);
 
 			const float height = m_vSize.y*0.5f;
@@ -139,7 +145,7 @@ void OsuUISongBrowserUserButton::draw(Graphics *g)
 			g->scale(scale, scale);
 			g->translate((int)(m_vPos.x + iconWidth + usernamePaddingLeft), yCounter);
 			g->setColor(0xffffffff);
-			if (osu_user_draw_pp.getBool())
+			if (!isPPShown || osu_user_draw_pp.getBool())
 				g->drawString(performanceFont, performanceString);
 
 			yCounter += performanceFont->getHeight()*scale + paddingMiddle;
@@ -147,6 +153,12 @@ void OsuUISongBrowserUserButton::draw(Graphics *g)
 			g->translate(0, performanceFont->getHeight()*scale + paddingMiddle);
 			if (osu_user_draw_accuracy.getBool())
 				g->drawString(performanceFont, accuracyString);
+
+			if (isPPShown && m_rating.overall > 0.0)
+			{
+				g->translate((int)(m_vSize.x - iconWidth - usernamePaddingLeft - performanceFont->getStringWidth(ratingString)*scale - iconBorder - 3), 0);
+				g->drawString(performanceFont, ratingString);
+			}
 		}
 		g->popTransform();
 
@@ -183,12 +195,12 @@ void OsuUISongBrowserUserButton::draw(Graphics *g)
 			g->fillRect(m_vPos.x + m_vSize.x - barWidth - barBorder - 1, m_vPos.y + m_vSize.y - barHeight - barBorder, barWidth*clamp<float>(m_fPercentToNextLevel, 0.0f, 1.0f), barHeight);
 		}
 
-		// draw pp increase/decrease delta
+		// draw rating/pp increase/decrease delta
 		McFont *deltaFont = performanceFont;
 		const float deltaScale = 0.4f;
 		if (m_fPPDeltaAnim > 0.0f)
 		{
-			UString performanceDeltaString = UString::format("%.1fpp", m_fPPDelta);
+			UString performanceDeltaString = UString::format((m_bIsPPDelta ? "%.1fpp" : "%.2f"), m_fPPDelta);
 			if (m_fPPDelta > 0.0f)
 				performanceDeltaString.insert(0, L'+');
 
@@ -241,6 +253,17 @@ void OsuUISongBrowserUserButton::update()
 		{
 			m_osu->getTooltipOverlay()->addLine(m_vTooltipLines[i]);
 		}
+		if (m_rating.overall > 0.0)
+		{
+			m_osu->getTooltipOverlay()->addLine(UString::format("Rating: %.2f", m_rating.overall));
+			for (int i=0; i<OsuRating::NUM_SKILLS; i++)
+			{
+				m_osu->getTooltipOverlay()->addLine(UString::format("%s: %.2f", OsuRating::skillName(i), m_rating.skill[i]));
+			}
+		}
+		const int numScoresLeft = m_osu->getSongBrowser()->getDatabase()->getScoreRatings()->getNumScoresLeft();
+		if (numScoresLeft > 0)
+			m_osu->getTooltipOverlay()->addLine(UString::format("Rating scores in the background ... (%i left)", numScoresLeft));
 		m_osu->getTooltipOverlay()->end();
 	}
 }
@@ -249,25 +272,42 @@ void OsuUISongBrowserUserButton::updateUserStats()
 {
 	OsuDatabase::PlayerStats stats = m_osu->getSongBrowser()->getDatabase()->calculatePlayerStats(m_sText);
 
-	const bool changedPP = (m_fPP != stats.pp);
-	const bool changed = (changedPP || m_fAcc != stats.accuracy || m_iLevel != stats.level || m_fPercentToNextLevel != stats.percentToNextLevel);
+	OsuScoreRatings *scoreRatings = m_osu->getSongBrowser()->getDatabase()->getScoreRatings();
+	const OsuRating::Ratings rating = scoreRatings->getPlayerRating(m_sText);
+	const bool isRatingComplete = (scoreRatings->getNumScoresLeft() < 1);
+
+	const bool isPPShown = OsuScoreRatings::isPPShown();
+
+	// NOTE: a different player, or scores which were only rated just now in the background, are no progress
+	const float ratingDelta = rating.overall - m_rating.overall;
+	const bool changedRating = (!isPPShown && std::abs(ratingDelta) >= 0.005f && m_rating.overall > 0.0 && rating.overall > 0.0
+								&& m_sRatingPlayerName == m_sText && m_bIsRatingComplete && isRatingComplete);
+
+	const bool changedPP = (isPPShown && m_fPP != stats.pp);
+	const bool changed = (changedPP || changedRating || m_fAcc != stats.accuracy || m_iLevel != stats.level || m_fPercentToNextLevel != stats.percentToNextLevel);
 
 	const bool isFirstLoad = (m_fPP == 0.0f);
 	const float newPPDelta = (stats.pp - m_fPP);
-	if (newPPDelta != 0.0f)
-		m_fPPDelta = newPPDelta;
+	if (changedPP || changedRating)
+	{
+		m_bIsPPDelta = isPPShown;
+		m_fPPDelta = (isPPShown ? newPPDelta : ratingDelta);
+	}
 
 	m_fPP = stats.pp;
 	m_fAcc = stats.accuracy;
 	m_iLevel = stats.level;
 	m_fPercentToNextLevel = stats.percentToNextLevel;
+	m_rating = rating;
+	m_sRatingPlayerName = m_sText;
+	m_bIsRatingComplete = isRatingComplete;
 
 	if (changed)
 	{
 		anim->moveQuadOut(&m_fHoverAnim, 1.5f, 0.2f, true);
 		anim->moveLinear(&m_fHoverAnim, 0.0f, 1.5f, 0.2f);
 
-		if (changedPP && !isFirstLoad && m_fPPDelta != 0.0f && m_fPP != 0.0f)
+		if (changedRating || (changedPP && !isFirstLoad && m_fPPDelta != 0.0f && m_fPP != 0.0f))
 		{
 			m_fPPDeltaAnim = 1.0f;
 			anim->moveLinear(&m_fPPDeltaAnim, 0.0f, 25.0f, true);

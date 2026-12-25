@@ -11,6 +11,7 @@
 #include "OsuBeatmap.h"
 
 class OsuBackgroundStarCacheLoader;
+class OsuLiveRating;
 
 class OsuBeatmapStandard : public OsuBeatmap
 {
@@ -68,6 +69,7 @@ public:
 private:
 	static ConVar *m_osu_draw_statistics_pp_ref;
 	static ConVar *m_osu_draw_statistics_livestars_ref;
+	static ConVar *m_osu_draw_statistics_rating_ref;
 	static ConVar *m_osu_mod_fullalternate_ref;
 	static ConVar *m_fposu_distance_ref;
 	static ConVar *m_fposu_curved_ref;
@@ -129,6 +131,8 @@ private:
 	bool isLoadingStarCache();
 	bool isLoadingInt();
 
+	void updateLiveRating();
+
 	// beatmap
 	bool m_bIsSpinnerActive;
 	Vector2 m_vContinueCursorPoint;
@@ -158,6 +162,8 @@ private:
 
 	OsuBackgroundStarCacheLoader *m_starCacheLoader;
 	float m_fStarCacheTime;
+
+	OsuLiveRating *m_liveRating;
 
 	// dynamic slider vertex buffer and other recalculation checks (for live mod switching)
 	float m_fPrevHitCircleDiameter;

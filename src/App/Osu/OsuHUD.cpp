@@ -222,6 +222,8 @@ ConVar osu_draw_statistics_nps("osu_draw_statistics_nps", false, FCVAR_NONE);
 ConVar osu_draw_statistics_nd("osu_draw_statistics_nd", false, FCVAR_NONE);
 ConVar osu_draw_statistics_ur("osu_draw_statistics_ur", false, FCVAR_NONE);
 ConVar osu_draw_statistics_pp("osu_draw_statistics_pp", false, FCVAR_NONE);
+ConVar osu_draw_statistics_gwife("osu_draw_statistics_gwife", true, FCVAR_NONE);
+ConVar osu_draw_statistics_rating("osu_draw_statistics_rating", true, FCVAR_NONE);
 ConVar osu_draw_statistics_hitwindow300("osu_draw_statistics_hitwindow300", false, FCVAR_NONE);
 ConVar osu_draw_statistics_hitdelta("osu_draw_statistics_hitdelta", false, FCVAR_NONE);
 
@@ -367,7 +369,7 @@ void OsuHUD::draw(Graphics *g)
 		g->pushTransform();
 		{
 			if (m_osu->getModTarget() && osu_draw_target_heatmap.getBool() && beatmapStd != NULL)
-				g->translate(0, beatmapStd->getHitcircleDiameter()*(1.0f / (osu_hud_scale.getFloat()*osu_hud_statistics_scale.getFloat())));
+				g->translate(0, beatmapStd->getHitcircleDiameter()*(1.0f / getStatisticsScale()));
 
 			const int hitObjectIndexForCurrentTime = (beatmap->getHitObjectIndexForCurrentTime() < 1 ? -1 : beatmap->getHitObjectIndexForCurrentTime());
 
@@ -389,7 +391,9 @@ void OsuHUD::draw(Graphics *g)
 					m_osu->getSongBrowser()->getDynamicStarCalculator()->getPPv2(),
 					((int)OsuGameRules::getHitWindow300(beatmap) - 0.5f) * (1.0f / m_osu->getSpeedMultiplier()), // see OsuUISongBrowserInfoLabel::update()
 					m_osu->getScore()->getHitErrorAvgCustomMin(),
-					m_osu->getScore()->getHitErrorAvgCustomMax());
+					m_osu->getScore()->getHitErrorAvgCustomMax(),
+					(beatmapStd != NULL ? m_osu->getScore()->getGWife() : -1.0f),
+					(beatmapStd != NULL && !m_osu->getScore()->isUnranked() ? (float)m_osu->getScore()->getRating().overall : -1.0f));
 		}
 		g->popTransform();
 
@@ -672,7 +676,7 @@ void OsuHUD::drawDummy(Graphics *g)
 
 	drawSkip(g);
 
-	drawStatistics(g, 0, 0, 727, 2.3f, 5.5f, 180, 9.0f, 4.0f, 8.0f, 6.0f, 4, 6, 90.0f, 123, 1234, 25, -5, 15);
+	drawStatistics(g, 0, 0, 727, 2.3f, 5.5f, 180, 9.0f, 4.0f, 8.0f, 6.0f, 4, 6, 90.0f, 123, 1234, 25, -5, 15, 97.53f, 24.1f);
 
 	drawWarningArrows(g);
 
@@ -739,7 +743,9 @@ void OsuHUD::drawVR(Graphics *g, Matrix4 &mvp, OsuVR *vr)
 					m_osu->getSongBrowser()->getDynamicStarCalculator()->getPPv2(),
 					((int)OsuGameRules::getHitWindow300(beatmap) - 0.5f) * (1.0f / m_osu->getSpeedMultiplier()), // see OsuUISongBrowserInfoLabel::update()
 					m_osu->getScore()->getHitErrorAvgCustomMin(),
-					m_osu->getScore()->getHitErrorAvgCustomMax());
+					m_osu->getScore()->getHitErrorAvgCustomMax(),
+					m_osu->getScore()->getGWife(),
+					(!m_osu->getScore()->isUnranked() ? (float)m_osu->getScore()->getRating().overall : -1.0f));
 
 			if (osu_draw_score.getBool())
 				drawScore(g, m_osu->getScore()->getScore());
@@ -800,7 +806,7 @@ void OsuHUD::drawVRDummy(Graphics *g, Matrix4 &mvp, OsuVR *vr)
 
 		drawSkip(g);
 
-		drawStatistics(g, 0, 0, 727, 2.3f, 5.5f, 180, 9.0f, 4.0f, 8.0f, 6.0f, 4, 6, 90.0f, 123, 1234, 25, -5, 15);
+		drawStatistics(g, 0, 0, 727, 2.3f, 5.5f, 180, 9.0f, 4.0f, 8.0f, 6.0f, 4, 6, 90.0f, 123, 1234, 25, -5, 15, 97.53f, 24.1f);
 
 		if (osu_draw_score.getBool())
 			drawScore(g, scoreEntry.score);
@@ -2655,16 +2661,28 @@ void OsuHUD::drawProgressBarVR(Graphics *g, Matrix4 &mvp, OsuVR *vr, float perce
 	}
 }
 
-void OsuHUD::drawStatistics(Graphics *g, int misses, int sliderbreaks, int maxPossibleCombo, float liveStars,  float totalStars, int bpm, float ar, float cs, float od, float hp, int nps, int nd, int ur, float pp, float ppfc, float hitWindow300, int hitdeltaMin, int hitdeltaMax)
+void OsuHUD::drawStatistics(Graphics *g, int misses, int sliderbreaks, int maxPossibleCombo, float liveStars,  float totalStars, int bpm, float ar, float cs, float od, float hp, int nps, int nd, int ur, float pp, float ppfc, float hitWindow300, int hitdeltaMin, int hitdeltaMax, float gWife, float rating)
 {
 	g->pushTransform();
 	{
 		const float offsetScale = Osu::getImageScale(m_osu, Vector2(1.0f, 1.0f), 1.0f);
 
-		g->scale(osu_hud_statistics_scale.getFloat()*osu_hud_scale.getFloat(), osu_hud_statistics_scale.getFloat()*osu_hud_scale.getFloat());
-		g->translate(osu_hud_statistics_offset_x.getInt()/* * offsetScale*/, (int)((m_osu->getTitleFont()->getHeight())*osu_hud_scale.getFloat()*osu_hud_statistics_scale.getFloat()) + (osu_hud_statistics_offset_y.getInt() * offsetScale));
+		const float scale = getStatisticsScale();
 
-		const int yDelta = (int)((m_osu->getTitleFont()->getHeight() + 10)*osu_hud_scale.getFloat()*osu_hud_statistics_scale.getFloat()*osu_hud_statistics_spacing_scale.getFloat());
+		g->scale(scale, scale);
+		g->translate(osu_hud_statistics_offset_x.getInt()/* * offsetScale*/, (int)((m_osu->getTitleFont()->getHeight())*scale) + (osu_hud_statistics_offset_y.getInt() * offsetScale));
+
+		const int yDelta = (int)((m_osu->getTitleFont()->getHeight() + 10)*scale*osu_hud_statistics_spacing_scale.getFloat());
+		if (osu_draw_statistics_rating.getBool() && rating >= 0.0f)
+		{
+			drawStatisticText(g, UString::format("%.1f", rating));
+			g->translate(0, yDelta);
+		}
+		if (osu_draw_statistics_gwife.getBool() && gWife >= 0.0f)
+		{
+			drawStatisticText(g, UString::format("%.2f%%", gWife));
+			g->translate(0, yDelta);
+		}
 		if (osu_draw_statistics_pp.getBool())
 		{
 			g->translate(osu_hud_statistics_pp_offset_x.getInt(), osu_hud_statistics_pp_offset_y.getInt());
@@ -2773,6 +2791,18 @@ void OsuHUD::drawStatistics(Graphics *g, int misses, int sliderbreaks, int maxPo
 		}
 	}
 	g->popTransform();
+}
+
+float OsuHUD::getStatisticsScale()
+{
+	// the font always has the same size, so make it follow the resolution like the rest of the HUD (80% of the font size at 1080p)
+	const float resolutionScale = 0.8f * Osu::getImageScale(m_osu, Vector2(1.0f, 1.0f), 1.0f) / (1080.0f / Osu::osuBaseResolution.y);
+
+	// the font is already bigger on high dpi screens
+	const float uiScale = Osu::ui_scale->getFloat();
+	const float dpiScale = (uiScale > 0.0f ? Osu::getUIScale(m_osu) / uiScale : 1.0f);
+
+	return osu_hud_statistics_scale.getFloat() * osu_hud_scale.getFloat() * resolutionScale / std::max(dpiScale, 0.01f);
 }
 
 void OsuHUD::drawStatisticText(Graphics *g, const UString text)

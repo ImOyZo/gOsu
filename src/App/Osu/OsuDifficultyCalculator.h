@@ -18,6 +18,8 @@ class OsuSliderCurve;
 
 class ConVar;
 
+namespace OsuRating {struct MapDifficulty;}
+
 
 
 class OsuDifficultyHitObject
@@ -211,7 +213,8 @@ public:
 public:
 	// stars, fully static
 	static double calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex = -1, std::vector<double> *outAimStrains = NULL, std::vector<double> *outSpeedStrains = NULL);
-	static double calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex, std::vector<double> *outAimStrains, std::vector<double> *outSpeedStrains, const std::atomic<bool> &dead);
+	static double calculateDifficultyAttributes(DifficultyAttributes &outAttributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex, std::vector<double> *outAimStrains, std::vector<double> *outSpeedStrains, const std::atomic<bool> &dead, OsuRating::MapDifficulty *outMapDifficulty = NULL);
+	static OsuRating::MapDifficulty calculateMapDifficulty(const BeatmapDiffcalcData &beatmapData, const std::atomic<bool> &dead); // only what is needed for ratings, without stars
 	static std::vector<DifficultyAttributes> calculateLazerLiveDifficultyAttributes(const BeatmapDiffcalcData &beatmapData, std::atomic<int> &progress, const std::atomic<bool> &dead);
 
 	static void calculateScoreV1Attributes(DifficultyAttributes &attributes, const BeatmapDiffcalcData &beatmapData, int upToObjectIndex);

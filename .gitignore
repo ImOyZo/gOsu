@@ -1,7 +1,12 @@
 /Windows Release/
 /Windows Debug/
+/release/
 /Linux Release/
 /.settings/language.settings.xml
 /build/cfg/osu.cfg
 /build/scores.db
+/build/scores.db.*.backup
+/build/hitdata.db
+/build/ratings.db
 /build/collections.db
+/tools/rating/rating.exe

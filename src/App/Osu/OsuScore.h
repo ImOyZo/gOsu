@@ -10,6 +10,9 @@
 
 #include "cbase.h"
 
+#include "OsuHitData.h"
+#include "OsuRating.h"
+
 class ConVar;
 
 class Osu;
@@ -74,10 +77,16 @@ public:
 
 	void addKeyCount(int key);
 
+	// per object data for ratings, these do not affect the score
+	void recordHead(OsuHitObject *hitObject, OsuScore::HIT hit, long delta, float targetDelta, float targetAngle); // circles and slider heads
+	void recordSliderEnd(OsuHitObject *hitObject, OsuScore::HIT headHit, int numParts, int numPartsDropped, bool endDropped);
+	void recordResult(OsuHitObject *hitObject, OsuScore::HIT hit);
+
 	void setStarsTomTotal(float starsTomTotal) {m_fStarsTomTotal = starsTomTotal;}
 	void setStarsTomAim(float starsTomAim) {m_fStarsTomAim = starsTomAim;}
 	void setStarsTomSpeed(float starsTomSpeed) {m_fStarsTomSpeed = starsTomSpeed;}
 	void setPPv2(float ppv2) {m_fPPv2 = ppv2;}
+	void setRating(const OsuRating::Ratings &rating) {m_rating = rating;}
 	void setIndex(int index) {m_iIndex = index;}
 
 	void setNumEZRetries(int numEZRetries) {m_iNumEZRetries = numEZRetries;}
@@ -115,6 +124,10 @@ public:
 
 	inline bool isUnranked() const {return m_bIsUnranked;}
 
+	inline const std::vector<OsuHitData::Object> &getHitData() const {return m_hitData;}
+	float getGWife(); // in percent
+	inline const OsuRating::Ratings &getRating() const {return m_rating;} // until now while playing (if enabled), of the whole beatmap at the end (0 for incomplete scores)
+
 	static double getHealthIncrease(OsuBeatmap *beatmap, OsuScore::HIT hit);
 	static double getHealthIncrease(OsuScore::HIT hit, double HP = 5.0f, double hpMultiplierNormal = 1.0f, double hpMultiplierComboEnd = 1.0f, double hpBarMaximumForNormalization = 200.0f);
 
@@ -128,10 +141,16 @@ private:
 
 	void onScoreChange();
 
+	OsuHitData::Object &getHitDataForObject(OsuHitObject *hitObject);
+
 	Osu *m_osu;
 
 	std::vector<HIT> m_hitresults;
 	std::vector<int> m_hitdeltas;
+	std::vector<OsuHitData::Object> m_hitData;
+	float m_fGWife;
+	bool m_bGWifeOutdated;
+	OsuRating::Ratings m_rating;
 
 	GRADE m_grade;
 

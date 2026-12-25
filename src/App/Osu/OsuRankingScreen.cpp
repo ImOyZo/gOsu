@@ -32,6 +32,7 @@
 #include "OsuModSelector.h"
 #include "OsuGameRules.h"
 #include "OsuReplay.h"
+#include "OsuScoreRatings.h"
 
 #include "OsuUIRankingScreenInfoLabel.h"
 #include "OsuUIRankingScreenRankingPanel.h"
@@ -241,6 +242,8 @@ OsuRankingScreen::OsuRankingScreen(Osu *osu) : OsuScreenBackable(osu)
 	m_fStarsTomAim = 0.0f;
 	m_fStarsTomSpeed = 0.0f;
 	m_fPPv2 = 0.0f;
+	m_fGWife = -1.0f;
+	m_bIsGWifeEstimated = false;
 
 	m_fSpeedMultiplier = 0.0f;
 	m_fCS = 0.0f;
@@ -373,20 +376,47 @@ void OsuRankingScreen::draw(Graphics *g)
 		g->popTransform();
 	}
 
-	// draw pp
-	if (osu_rankingscreen_pp.getBool() && !m_bIsLegacyScore)
+	// draw rating (or pp with the rating above), and gwife below
+	const UString ratingString = (hasRating() ? UString::format((m_bIsGWifeEstimated ? "~%.1f" : "%.1f"), m_rating.overall) : "");
+	UString strings[3]; // above, big, below
+	if (hasRating())
 	{
-		const UString ppString = getPPString();
-		const Vector2 ppPos = getPPPosRaw() + m_vPPCursorMagnetAnimation;
+		strings[0] = "Rating";
+		strings[1] = ratingString;
+	}
+	if (isPPShown())
+	{
+		if (hasRating())
+		{
+			strings[0].append(" ");
+			strings[0].append(ratingString);
+		}
+		strings[1] = UString::format("%ipp", (int)(std::round(m_fPPv2)));
+	}
+	if (m_fGWife >= 0.0f)
+		strings[2] = UString::format((m_bIsGWifeEstimated ? "gWife ~%.2f%%" : "gWife %.2f%%"), m_fGWife);
+	for (int i=0; i<3; i++)
+	{
+		const UString &string = strings[i];
+		if (string.length() < 1) continue;
+
+		McFont *font = (i == 1 ? m_osu->getTitleFont() : m_osu->getSongBrowserFont());
+		Vector2 pos = getPPPosCenterRaw() - Vector2(font->getStringWidth(string)/2, 0);
+		if (i == 0)
+			pos.y -= m_osu->getTitleFont()->getHeight();
+		else if (i == 1)
+			pos += m_vPPCursorMagnetAnimation;
+		else
+			pos.y += font->getHeight()*1.25f;
 
 		g->pushTransform();
 		{
-			g->translate((int)ppPos.x + 2, (int)ppPos.y + 2);
+			g->translate((int)pos.x + 2, (int)pos.y + 2);
 			g->setColor(0xff000000);
-			g->drawString(m_osu->getTitleFont(), ppString);
+			g->drawString(font, string);
 			g->translate(-2, -2);
 			g->setColor(0xffffffff);
-			g->drawString(m_osu->getTitleFont(), ppString);
+			g->drawString(font, string);
 		}
 		g->popTransform();
 	}
@@ -438,7 +468,8 @@ void OsuRankingScreen::update()
 	{
 		m_osu->getTooltipOverlay()->begin();
 		{
-			m_osu->getTooltipOverlay()->addLine(UString::format("%.2fpp", m_fPPv2));
+			if (OsuScoreRatings::isPPShown())
+				m_osu->getTooltipOverlay()->addLine(UString::format("%.2fpp", m_fPPv2));
 			m_osu->getTooltipOverlay()->addLine("Difficulty:");
 			m_osu->getTooltipOverlay()->addLine(UString::format("Stars: %.2f (%.2f aim, %.2f speed)", m_fStarsTomTotal, m_fStarsTomAim, m_fStarsTomSpeed));
 			m_osu->getTooltipOverlay()->addLine(UString::format("Speed: %.3gx", m_fSpeedMultiplier));
@@ -455,6 +486,14 @@ void OsuRankingScreen::update()
 			}
 			else
 				m_osu->getTooltipOverlay()->addLine("This score was imported from osu!");
+
+			if (m_fGWife >= 0.0f)
+				m_osu->getTooltipOverlay()->addLine(UString::format((m_bIsGWifeEstimated ? "gWife: ~%.2f%% (estimated)" : "gWife: %.2f%%"), m_fGWife));
+			if (hasRating())
+			{
+				m_osu->getTooltipOverlay()->addLine(UString::format("Rating: %.2f", m_rating.overall));
+				m_osu->getTooltipOverlay()->addLine(OsuScoreRatings::getSkillsString(m_rating));
+			}
 		}
 		m_osu->getTooltipOverlay()->end();
 	}
@@ -512,6 +551,9 @@ void OsuRankingScreen::setScore(OsuScore *score)
 	m_fStarsTomAim = score->getStarsTomAim();
 	m_fStarsTomSpeed = score->getStarsTomSpeed();
 	m_fPPv2 = score->getPPv2();
+	m_fGWife = (score->getHitData().size() > 0 ? score->getGWife() : -1.0f);
+	m_bIsGWifeEstimated = false;
+	m_rating = score->getRating();
 
 	const UString modsString = OsuUISongBrowserScoreButton::getModsStringForDisplay(score->getModsLegacy());
 	if (modsString.length() > 0)
@@ -573,6 +615,11 @@ void OsuRankingScreen::setScore(OsuDatabase::Score score, UString dateTime)
 	m_fStarsTomAim = score.starsTomAim;
 	m_fStarsTomSpeed = score.starsTomSpeed;
 	m_fPPv2 = score.pp;
+
+	const OsuScoreRatings::Entry *entry = m_osu->getSongBrowser()->getDatabase()->getScoreRatings()->find(score.md5hash, score.unixTimestamp);
+	m_fGWife = (entry != NULL ? entry->gWife : -1.0f);
+	m_bIsGWifeEstimated = (entry != NULL && entry->isEstimated);
+	m_rating = (entry != NULL ? entry->rating : OsuRating::Ratings());
 
 	m_fSpeedMultiplier = std::round(score.speedMultiplier * 100.0f) / 100.0f;
 	m_fCS = std::round(score.CS * 100.0f) / 100.0f;
@@ -766,19 +813,18 @@ void OsuRankingScreen::setIndex(int index)
 	}
 }
 
-UString OsuRankingScreen::getPPString()
+bool OsuRankingScreen::isPPShown()
 {
-	return UString::format("%ipp", (int)(std::round(m_fPPv2)));
+	return (OsuScoreRatings::isPPShown() && osu_rankingscreen_pp.getBool() && !m_bIsLegacyScore);
 }
 
-Vector2 OsuRankingScreen::getPPPosRaw()
+bool OsuRankingScreen::hasRating()
 {
-	const UString ppString = getPPString();
-	float ppStringWidth = m_osu->getTitleFont()->getStringWidth(ppString);
-	return Vector2(m_rankingGrade->getPos().x, 0) + Vector2(m_rankingGrade->getSize().x/2 - ppStringWidth/2, m_rankings->getScrollPosY() + m_osu->getUIScale(m_osu, 400) + m_osu->getTitleFont()->getHeight()/2);
+	// NOTE: a very bad score can have a rating of 0
+	return (m_rating.overall > 0.0 || (m_fGWife >= 0.0f && !m_bIsUnranked));
 }
 
 Vector2 OsuRankingScreen::getPPPosCenterRaw()
 {
-	return Vector2(m_rankingGrade->getPos().x, 0) + Vector2(m_rankingGrade->getSize().x/2, m_rankings->getScrollPosY() + m_osu->getUIScale(m_osu, 400) + m_osu->getTitleFont()->getHeight()/2);
+	return Vector2(m_rankingGrade->getPos().x, 0) + Vector2(m_rankingGrade->getSize().x/2, m_rankings->getScrollPosY() + m_osu->getUIScale(m_osu, 390) + m_osu->getTitleFont()->getHeight()/2);
 }

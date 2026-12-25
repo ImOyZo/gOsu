@@ -72,6 +72,7 @@ public:
 	void setAutopilotDelta(long delta) {m_iAutopilotDelta = delta;}
 	void setBlocked(bool blocked) {m_bBlocked = blocked;}
 	void setComboNumber(int comboNumber) {m_iComboNumber = comboNumber;}
+	void setIndex(int index) {m_iIndex = index;}
 
 	virtual Vector2 getRawPosAt(long pos) = 0; // with stack calculation modifications
 	virtual Vector2 getOriginalRawPosAt(long pos) = 0; // without stack calculations
@@ -89,6 +90,7 @@ public:
 	inline long getApproachTime() const {return m_iApproachTime;}
 	inline long getAutopilotDelta() const {return m_iAutopilotDelta;}
 	inline unsigned long long getSortHack() const {return m_iSortHack;}
+	inline int getIndex() const {return m_iIndex;} // position in the beatmap, sorted by time
 
 	inline bool isVisible() const {return m_bVisible;}
 	inline bool isFinished() const {return m_bFinished;}
@@ -140,6 +142,7 @@ private:
 	OsuBeatmap::HITRESULTANIM m_hitresultanim2;
 
 	unsigned long long m_iSortHack;
+	int m_iIndex;
 };
 
 #endif

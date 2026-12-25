@@ -320,6 +320,7 @@ private:
 	CBaseUIContainer *m_bottombar;
 	std::vector<OsuUISelectionButton*> m_bottombarNavButtons;
 	OsuUISongBrowserUserButton *m_userButton;
+	int m_iScoreRatingsRevision;
 	OsuUIUserStatsScreenLabel *m_ppVersionInfoLabel;
 
 	// score browser

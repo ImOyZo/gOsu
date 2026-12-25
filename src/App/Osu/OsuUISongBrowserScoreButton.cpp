@@ -29,6 +29,7 @@
 #include "OsuModSelector.h"
 #include "OsuDatabase.h"
 #include "OsuDatabaseBeatmap.h"
+#include "OsuScoreRatings.h"
 #include "OsuGameRules.h"
 
 #include "OsuUIContextMenu.h"
@@ -49,6 +50,9 @@ UString OsuUISongBrowserScoreButton::recentScoreIconString;
 OsuUISongBrowserScoreButton::OsuUISongBrowserScoreButton(Osu *osu, OsuUIContextMenu *contextMenu, float xPos, float yPos, float xSize, float ySize, UString name, STYLE style) : CBaseUIButton(xPos, yPos, xSize, ySize, name, "")
 {
 	m_osu = osu;
+	m_fWeight = 1.0f;
+	m_bHasRating = false;
+	m_bIsPPShown = false;
 	m_contextMenu = contextMenu;
 	m_style = style;
 
@@ -393,6 +397,8 @@ void OsuUISongBrowserScoreButton::update()
 	CBaseUIButton::update();
 	if (!m_bVisible) return;
 
+	updateRating();
+
 	// HACKHACK: this should really be part of the UI base
 	// right click detection
 	if (engine->getMouse()->isRightDown())
@@ -468,6 +474,79 @@ void OsuUISongBrowserScoreButton::resetHighlight()
 	m_bIsPulseAnim = false;
 	anim->deleteExistingAnimation(&m_fIndexNumberAnim);
 	m_fIndexNumberAnim = 0.0f;
+}
+
+bool OsuUISongBrowserScoreButton::isFullCombo(const OsuDatabase::Score &score)
+{
+	return (!score.isImportedLegacyScore && !score.isLegacyScore && score.maxPossibleCombo > 0 && score.numMisses == 0 && score.numSliderBreaks == 0); // NOTE: allows dropped sliderends
+}
+
+void OsuUISongBrowserScoreButton::updateRating()
+{
+	const bool hasPPChanged = (m_bIsPPShown != OsuScoreRatings::isPPShown());
+	if (m_bHasRating && !hasPPChanged) return;
+
+	// NOTE: scores are rated in the background, so this can take a while
+	const OsuScoreRatings::Entry *entry = m_osu->getSongBrowser()->getDatabase()->getScoreRatings()->find(m_score.md5hash, m_score.unixTimestamp);
+	if (entry != NULL || hasPPChanged)
+		updateScoreStrings(entry);
+
+	if (entry == NULL || m_bHasRating) return;
+
+	m_bHasRating = true;
+
+	UString ratingLine = "gWife: ";
+	ratingLine.append(entry->getGWifeString());
+	ratingLine.append("  Rating: ");
+	ratingLine.append(entry->getOverallString());
+	m_tooltipLines.push_back(ratingLine);
+	m_tooltipLines.push_back(OsuScoreRatings::getSkillsString(entry->rating));
+	if (entry->isEstimated)
+		m_tooltipLines.push_back("(~ estimated, the hits of this score were not saved)");
+}
+
+void OsuUISongBrowserScoreButton::updateScoreStrings(const OsuScoreRatings::Entry *entry)
+{
+	m_bIsPPShown = OsuScoreRatings::isPPShown();
+
+	const bool fullCombo = isFullCombo(m_score);
+	const UString comboString = UString::format((m_score.perfect ? " (%ix PFC)" : (fullCombo ? " (%ix FC)" : " (%ix)")), m_score.comboMax);
+
+	if (m_bIsPPShown)
+	{
+		m_sScoreScorePP = UString::format("PP: %ipp", (int)std::round(m_score.pp));
+		m_sScoreScorePP.append(comboString);
+		if (entry != NULL)
+		{
+			m_sScoreScorePP.append("  R: ");
+			m_sScoreScorePP.append(entry->getOverallString());
+		}
+
+		const int weightRounded = std::round(m_fWeight*100.0f);
+		m_sScoreScorePPWeightedPP = UString::format("%ipp", (int)std::round(m_score.pp));
+		m_sScoreScorePPWeightedWeight = UString::format("     weighted %i%% (%ipp)", weightRounded, (int)std::round(m_score.pp*m_fWeight));
+		m_sScoreWeight = UString::format("weighted %i%%", weightRounded);
+	}
+	else if (entry != NULL)
+	{
+		m_sScoreScorePP = "Rating: ";
+		m_sScoreScorePP.append(entry->getOverallString());
+		m_sScoreScorePP.append(comboString);
+
+		m_sScoreScorePPWeightedPP = entry->getOverallString();
+		m_sScoreScorePPWeightedWeight = "     ";
+		m_sScoreScorePPWeightedWeight.append(OsuScoreRatings::getSkillsString(entry->rating));
+		m_sScoreWeight = "gWife ";
+		m_sScoreWeight.append(entry->getGWifeString());
+	}
+	else
+	{
+		m_sScoreScorePP = m_sScoreScore;
+
+		m_sScoreScorePPWeightedPP = "not rated";
+		m_sScoreScorePPWeightedWeight = "";
+		m_sScoreWeight = "";
+	}
 }
 
 void OsuUISongBrowserScoreButton::updateElapsedTimeString()
@@ -749,18 +828,20 @@ void OsuUISongBrowserScoreButton::setScore(const OsuDatabase::Score &score, cons
 {
 	m_score = score;
 	m_iScoreIndexNumber = index;
+	m_fWeight = weight;
+	m_bHasRating = false;
 
 	const float accuracy = OsuScore::calculateAccuracy(score.num300s, score.num100s, score.num50s, score.numMisses)*100.0f;
 	const bool modHidden = score.modsLegacy & OsuReplay::Mods::Hidden;
 	const bool modFlashlight = score.modsLegacy & OsuReplay::Mods::Flashlight;
 
-	const bool fullCombo = (!score.isImportedLegacyScore && !score.isLegacyScore && score.maxPossibleCombo > 0 && score.numMisses == 0 && score.numSliderBreaks == 0); // NOTE: allows dropped sliderends
+	const bool fullCombo = isFullCombo(score);
 
 	// display
 	m_scoreGrade = OsuScore::calculateGrade(score.num300s, score.num100s, score.num50s, score.numMisses, modHidden, modFlashlight);
 	m_sScoreUsername = score.playerName;
 	m_sScoreScore = UString::format((score.perfect ? "Score: %llu (%ix PFC)" : (fullCombo ? "Score: %llu (%ix FC)" : "Score: %llu (%ix)")), score.score, score.comboMax);
-	m_sScoreScorePP = UString::format((score.perfect ? "PP: %ipp (%ix PFC)" : (fullCombo ? "PP: %ipp (%ix FC)" : "PP: %ipp (%ix)")), (int)std::round(score.pp), score.comboMax);
+	updateScoreStrings(NULL); // NOTE: the rating is added in updateRating()
 	m_sScoreAccuracy = UString::format("%.2f%%", accuracy);
 	m_sScoreAccuracyFC = UString::format((score.perfect ? "PFC %.2f%%" : (fullCombo ? "FC %.2f%%" : "%.2f%%")), accuracy);
 	m_sScoreMods = getModsStringForDisplay(score.modsLegacy);
@@ -869,13 +950,7 @@ void OsuUISongBrowserScoreButton::setScore(const OsuDatabase::Score &score, cons
 
 	if (m_style == STYLE::TOP_RANKS)
 	{
-		const int weightRounded = std::round(weight*100.0f);
-		const int ppWeightedRounded = std::round(score.pp*weight);
-
 		m_sScoreTitle = titleString;
-		m_sScoreScorePPWeightedPP = UString::format("%ipp", (int)std::round(score.pp));
-		m_sScoreScorePPWeightedWeight = UString::format("     weighted %i%% (%ipp)", weightRounded, ppWeightedRounded);
-		m_sScoreWeight = UString::format("weighted %i%%", weightRounded);
 
 		//m_tooltipLines.push_back("Difficulty:");
 		m_tooltipLines.push_back(UString::format("Stars: %.2f (%.2f aim, %.2f speed)", score.starsTomTotal, score.starsTomAim, score.starsTomSpeed));
@@ -894,6 +969,7 @@ void OsuUISongBrowserScoreButton::setScore(const OsuDatabase::Score &score, cons
 	}
 
 	// custom
+	updateRating();
 	updateElapsedTimeString();
 }
 
