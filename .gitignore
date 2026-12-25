@@ -1,0 +1,7 @@
+/Windows Release/
+/Windows Debug/
+/Linux Release/
+/.settings/language.settings.xml
+/build/cfg/osu.cfg
+/build/scores.db
+/build/collections.db
