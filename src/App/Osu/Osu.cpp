@@ -2315,12 +2315,14 @@ void Osu::onFocusGained()
 
 	updateWindowsKeyDisable();
 
-#ifndef MCENGINE_FEATURE_BASS_WASAPI // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+#ifdef MCENGINE_FEATURE_BASS_WASAPI
+
+	if (convar->getConVarByName("win_snd_wasapi_exclusive")->getBool()) return; // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+
+#endif
 
 	m_fVolumeInactiveToActiveAnim = 0.0f;
 	anim->moveLinear(&m_fVolumeInactiveToActiveAnim, 1.0f, 0.3f, 0.1f, true);
-
-#endif
 }
 
 void Osu::onFocusLost()
@@ -2340,7 +2342,11 @@ void Osu::onFocusLost()
 	// release cursor clip
 	env->setCursorClip(false, McRect());
 
-#ifndef MCENGINE_FEATURE_BASS_WASAPI // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+#ifdef MCENGINE_FEATURE_BASS_WASAPI
+
+	if (convar->getConVarByName("win_snd_wasapi_exclusive")->getBool()) return; // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+
+#endif
 
 	m_bVolumeInactiveToActiveScheduled = true;
 
@@ -2348,13 +2354,15 @@ void Osu::onFocusLost()
 	m_fVolumeInactiveToActiveAnim = 0.0f;
 
 	engine->getSound()->setVolume(osu_volume_master_inactive.getFloat() * osu_volume_master.getFloat());
-
-#endif
 }
 
 void Osu::onMinimized()
 {
-#ifndef MCENGINE_FEATURE_BASS_WASAPI // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+#ifdef MCENGINE_FEATURE_BASS_WASAPI
+
+	if (convar->getConVarByName("win_snd_wasapi_exclusive")->getBool()) return; // NOTE: wasapi exclusive mode controls the system volume, so don't bother
+
+#endif
 
 	m_bVolumeInactiveToActiveScheduled = true;
 
@@ -2362,8 +2370,6 @@ void Osu::onMinimized()
 	m_fVolumeInactiveToActiveAnim = 0.0f;
 
 	engine->getSound()->setVolume(osu_volume_master_inactive.getFloat() * osu_volume_master.getFloat());
-
-#endif
 }
 
 bool Osu::onShutdown()

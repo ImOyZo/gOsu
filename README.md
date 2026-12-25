@@ -5,7 +5,6 @@ McOsu, the engine it runs on (McEngine) and the Lagoon default skin in one repos
 - `src/App/Osu`: the game, from [McOsu](https://github.com/McKay42/McOsu)
 - `src/Engine`, `src/GUI`, `src/Util`, `libraries`: the engine, from [McEngine](https://github.com/McKay42/McEngine)
 - `build`: the working directory the game runs in, with Lagoon in `build/materials`
-- `LagoonSkin`: the code that generates the Lagoon skin
 
 ## Build and run
 

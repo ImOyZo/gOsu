@@ -788,7 +788,7 @@ OsuOptionsMenu::OsuOptionsMenu(Osu *osu) : OsuScreenBackable(osu)
 	addLabel("Windows 10: Start at 1 ms,")->setTextColor(0xff666666);
 	addLabel("and if crackling: increment until fixed.")->setTextColor(0xff666666);
 	addLabel("(lower is better, non-wasapi has ~40 ms minimum)")->setTextColor(0xff666666);
-	addCheckbox("Exclusive Mode", "Dramatically reduces audio latency, leave this enabled.\nExclusive Mode = No other application can use audio.", convar->getConVarByName("win_snd_wasapi_exclusive"));
+	addCheckbox("Exclusive Mode", "Reduces audio latency even further.\nExclusive Mode = No other application can use audio.", convar->getConVarByName("win_snd_wasapi_exclusive"));
 	//addLabel("(On Windows 10 non-exclusive mode, try buffer = 0)")->setTextColor(0xff666666);
 	//addLabel("(then, try getting the smallest possible period)")->setTextColor(0xff666666);
 	addLabel("");

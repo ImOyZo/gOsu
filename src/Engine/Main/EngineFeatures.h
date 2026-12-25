@@ -46,7 +46,9 @@
 /*
  * BASS WASAPI sound (Windows only)
  */
-//#define MCENGINE_FEATURE_BASS_WASAPI
+#if defined(_WIN32) || defined(_WIN64)
+#define MCENGINE_FEATURE_BASS_WASAPI
+#endif
 
 /*
  * XInput gamepads

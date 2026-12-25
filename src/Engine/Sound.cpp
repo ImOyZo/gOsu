@@ -205,7 +205,7 @@ void Sound::initAsync()
 
 		m_HSTREAMBACKUP = m_HSTREAM; // needed for proper cleanup for FX HSAMPLES
 
-		if (m_HSTREAM == 0)
+		if (m_HSTREAM == 0 && m_iWasapiSampleBufferSize < 1) // NOTE: wasapi samples are kept in memory instead of m_HSTREAM
 			printf("Sound Error: BASS_SampleLoad() error %i on file %s\n", BASS_ErrorGetCode(), m_sFilePath.toUtf8());
 	}
 
