@@ -10,7 +10,7 @@ McOsu, the engine it runs on (McEngine) and the Lagoon default skin in one repos
 ## Build and run
 
 On Windows, run `build_unity.bat` and then `run.bat`. See [README.McEngine.md](README.McEngine.md) for the compiler you need and for other platforms.
-More about the game is in [README.McOsu.md](README.McOsu.md), and about the skin in [LagoonSkin/README.md](LagoonSkin/README.md).
+More about the game is in [README.McOsu.md](README.McOsu.md).
 
 ## Licences
 
