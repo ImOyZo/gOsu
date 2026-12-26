@@ -12,6 +12,7 @@
 
 #include "OsuScore.h"
 #include "OsuDatabaseBeatmap.h"
+#include "OsuMusicClock.h"
 
 class Sound;
 class ConVar;
@@ -130,6 +131,7 @@ public:
 
 	inline long getCurMusicPos() const {return m_iCurMusicPos;}
 	inline long getCurMusicPosWithOffsets() const {return m_iCurMusicPosWithOffsets;}
+	inline double getCurMusicPosFraction() const {return m_fCurMusicPosFraction;} // add this to the positions above for smooth drawing, everything else (e.g. judging) uses full milliseconds
 
 	float getRawAR() const;
 	float getAR(bool useAudioLibrarySpeedMultiplierForOverrideLockCalculationsIfPlaying = true) const;
@@ -260,9 +262,8 @@ protected:
 	long m_iCurMusicPos;
 	long m_iCurMusicPosWithOffsets;
 	bool m_bWasSeekFrame;
-	double m_fInterpolatedMusicPos;
-	double m_fLastAudioTimeAccurateSet;
-	double m_fLastRealTimeForInterpolationDelta;
+	OsuMusicClock m_musicClock;
+	double m_fCurMusicPosFraction;
 	int m_iResourceLoadUpdateDelayHack;
 	bool m_bForceStreamPlayback;
 	float m_fAfterMusicIsFinishedVirtualAudioTimeStart;

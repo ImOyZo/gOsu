@@ -558,6 +558,7 @@ void OsuBeatmapStandard::drawFollowPoints(Graphics *g)
 	OsuSkin *skin = m_osu->getSkin();
 
 	const long curPos = m_iCurMusicPosWithOffsets;
+	const double curPosExact = (double)curPos + m_fCurMusicPosFraction;
 
 	// I absolutely hate this, followpoints can be abused for cheesing high AR reading since they always fade in with a fixed 800 ms custom approach time
 	// capping it at the current approach rate seems sensible, but unfortunately that's not what osu is doing
@@ -626,7 +627,7 @@ void OsuBeatmapStandard::drawFollowPoints(Graphics *g)
 
 				// draw
 				float alpha = 1.0f;
-				float followAnimPercent = clamp<float>((float)(curPos - fadeInTime) / (float)followPointPrevFadeTime, 0.0f, 1.0f);
+				float followAnimPercent = clamp<float>((float)(curPosExact - fadeInTime) / (float)followPointPrevFadeTime, 0.0f, 1.0f);
 				followAnimPercent = -followAnimPercent*(followAnimPercent - 2.0f); // quad out
 
 				// NOTE: only internal osu default skin uses scale + move transforms here, it is impossible to achieve this effect with user skins
@@ -642,14 +643,14 @@ void OsuBeatmapStandard::drawFollowPoints(Graphics *g)
 				if (curPos >= fadeInTime && curPos < fadeOutTime)
 				{
 					// future trail
-					const float delta = curPos - fadeInTime;
-					alpha = (float)delta / (float)followPointApproachTime;
+					const float delta = curPosExact - fadeInTime;
+					alpha = clamp<float>(delta / (float)followPointApproachTime, 0.0f, 1.0f);
 				}
 				else if (curPos >= fadeOutTime && curPos < (fadeOutTime + (long)followPointPrevFadeTime))
 				{
 					// previous trail
-					const long delta = curPos - fadeOutTime;
-					alpha = 1.0f - (float)delta / (float)(followPointPrevFadeTime);
+					const float delta = curPosExact - fadeOutTime;
+					alpha = clamp<float>(1.0f - delta / followPointPrevFadeTime, 0.0f, 1.0f);
 				}
 				else
 					alpha = 0.0f;
@@ -1456,7 +1457,7 @@ Vector3 OsuBeatmapStandard::osuCoordsTo3D(Vector2 coords, const OsuHitObject *hi
 	// TODO: make this extra mod separate from depth wobble
 	/*
 	{
-		float depthMultiplier = (float)-hitObject->getDelta() / (float)hitObject->getApproachTime(); // ... -1 0 1
+		float depthMultiplier = (float)(m_fCurMusicPosFraction - (double)hitObject->getDelta()) / (float)hitObject->getApproachTime(); // ... -1 0 1
 
 		if (depthMultiplier >= -1.0f)
 		{
@@ -2032,7 +2033,7 @@ void OsuBeatmapStandard::updateAutoCursorPos()
 		if ((nextTime == 0 && prevTime == 0) || (nextTime - prevTime) == 0)
 			percent = 1.0f;
 		else
-			percent = (float)((long)curMusicPos - prevTime) / (float)(nextTime - prevTime);
+			percent = (float)((double)(curMusicPos - prevTime) + m_fCurMusicPosFraction) / (float)(nextTime - prevTime);
 
 		percent = clamp<float>(percent, 0.0f, 1.0f);
 

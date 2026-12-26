@@ -411,10 +411,12 @@ void OsuHitObject::update(long curPos)
 
 	m_iDelta = m_iTime - curPos;
 
+	const double curPosExact = (double)curPos + m_beatmap->getCurMusicPosFraction(); // only for drawing
+
 	if (curPos >= (m_iTime - m_iApproachTime) && curPos < (m_iTime + m_iObjectDuration) ) // 1 ms fudge by using >=, shouldn't really be a problem
 	{
 		// approach circle scale
-		const float scale = clamp<float>((float)m_iDelta / (float)m_iApproachTime, 0.0f, 1.0f);
+		const float scale = clamp<float>((float)((double)m_iTime - curPosExact) / (float)m_iApproachTime, 0.0f, 1.0f);
 		m_fApproachScale = 1 + (scale * osu_approach_scale_multiplier.getFloat());
 		if (osu_mod_approach_different.getBool())
 		{
@@ -476,7 +478,7 @@ void OsuHitObject::update(long curPos)
 		// hitobject body fadein
 		const long fadeInStart = m_iTime - m_iApproachTime;
 		const long fadeInEnd = std::min(m_iTime, m_iTime - m_iApproachTime + m_iFadeInTime); // min() ensures that the fade always finishes at m_iTime (even if the fadeintime is longer than the approachtime)
-		m_fAlpha = clamp<float>(1.0f - ((float)(fadeInEnd - curPos) / (float)(fadeInEnd - fadeInStart)), 0.0f, 1.0f);
+		m_fAlpha = clamp<float>(1.0f - ((float)(fadeInEnd - curPosExact) / (float)(fadeInEnd - fadeInStart)), 0.0f, 1.0f);
 		m_fAlphaWithoutHidden = m_fAlpha;
 
 		if (m_beatmap->getOsu()->getModHD())
@@ -484,19 +486,19 @@ void OsuHitObject::update(long curPos)
 			// hidden hitobject body fadein
 			const long hiddenFadeInStart = m_iTime - (long)(m_iApproachTime * osu_mod_hd_circle_fadein_start_percent.getFloat());
 			const long hiddenFadeInEnd = m_iTime - (long)(m_iApproachTime * osu_mod_hd_circle_fadein_end_percent.getFloat());
-			m_fAlpha = clamp<float>(1.0f - ((float)(hiddenFadeInEnd - curPos) / (float)(hiddenFadeInEnd - hiddenFadeInStart)), 0.0f, 1.0f);
+			m_fAlpha = clamp<float>(1.0f - ((float)(hiddenFadeInEnd - curPosExact) / (float)(hiddenFadeInEnd - hiddenFadeInStart)), 0.0f, 1.0f);
 
 			// hidden hitobject body fadeout
 			const long hiddenFadeOutStart = m_iTime - (long)(m_iApproachTime * osu_mod_hd_circle_fadeout_start_percent.getFloat());
 			const long hiddenFadeOutEnd = m_iTime - (long)(m_iApproachTime * osu_mod_hd_circle_fadeout_end_percent.getFloat());
 			if (curPos >= hiddenFadeOutStart)
-				m_fAlpha = clamp<float>(((float)(hiddenFadeOutEnd - curPos) / (float)(hiddenFadeOutEnd - hiddenFadeOutStart)), 0.0f, 1.0f);
+				m_fAlpha = clamp<float>(((float)(hiddenFadeOutEnd - curPosExact) / (float)(hiddenFadeOutEnd - hiddenFadeOutStart)), 0.0f, 1.0f);
 		}
 
 		// approach circle fadein (doubled fadeintime)
 		const long approachCircleFadeStart = m_iTime - m_iApproachTime;
 		const long approachCircleFadeEnd = std::min(m_iTime, m_iTime - m_iApproachTime + 2*m_iFadeInTime); // min() ensures that the fade always finishes at m_iTime (even if the fadeintime is longer than the approachtime)
-		m_fAlphaForApproachCircle = clamp<float>(1.0f - ((float)(approachCircleFadeEnd - curPos) / (float)(approachCircleFadeEnd - approachCircleFadeStart)), 0.0f, 1.0f);
+		m_fAlphaForApproachCircle = clamp<float>(1.0f - ((float)(approachCircleFadeEnd - curPosExact) / (float)(approachCircleFadeEnd - approachCircleFadeStart)), 0.0f, 1.0f);
 
 		// hittable dim, see https://github.com/ppy/osu/pull/20572
 		if (OsuGameRules::osu_hitobject_hittable_dim.getBool() && (!m_osu_mod_mafham_ref->getBool() || !osu_mod_mafham_ignore_hittable_dim.getBool()))
@@ -504,7 +506,7 @@ void OsuHitObject::update(long curPos)
 			const long hittableDimFadeStart = m_iTime - (long)OsuGameRules::getHitWindowMiss(m_beatmap);
 			const long hittableDimFadeEnd = hittableDimFadeStart + (long)OsuGameRules::osu_hitobject_hittable_dim_duration.getInt(); // yes, this means the un-dim animation cuts into the already clickable range
 
-			m_fHittableDimRGBColorMultiplierPercent = lerp<float>(OsuGameRules::osu_hitobject_hittable_dim_start_percent.getFloat(), 1.0f, clamp<float>(1.0f - (float)(hittableDimFadeEnd - curPos) / (float)(hittableDimFadeEnd - hittableDimFadeStart), 0.0f, 1.0f));
+			m_fHittableDimRGBColorMultiplierPercent = lerp<float>(OsuGameRules::osu_hitobject_hittable_dim_start_percent.getFloat(), 1.0f, clamp<float>(1.0f - (float)(hittableDimFadeEnd - curPosExact) / (float)(hittableDimFadeEnd - hittableDimFadeStart), 0.0f, 1.0f));
 		}
 
 		m_bVisible = true;

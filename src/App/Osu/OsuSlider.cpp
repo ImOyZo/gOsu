@@ -1425,19 +1425,23 @@ void OsuSlider::update(long curPos)
 	// all further calculations are only done while we are active
 	if (m_bFinished) return;
 
+	const double curPosExact = (double)curPos + m_beatmap->getCurMusicPosFraction(); // only for drawing (and the position of the sliderball)
+
 	// slider slide percent
 	m_fSlidePercent = 0.0f;
-	if (curPos > m_iTime)
-		m_fSlidePercent = clamp<float>(clamp<long>((curPos - (m_iTime)), 0, (long)m_fSliderTime) / m_fSliderTime, 0.0f, 1.0f);
+	if (curPosExact > (double)m_iTime)
+		m_fSlidePercent = clamp<float>(clamp<double>(curPosExact - (double)m_iTime, 0.0, (double)((long)m_fSliderTime)) / m_fSliderTime, 0.0f, 1.0f);
 
-	m_fActualSlidePercent = m_fSlidePercent;
+	m_fActualSlidePercent = 0.0f;
+	if (curPos > m_iTime)
+		m_fActualSlidePercent = clamp<float>(clamp<long>((curPos - (m_iTime)), 0, (long)m_fSliderTime) / m_fSliderTime, 0.0f, 1.0f);
 
 	const float sliderSnakeDuration = (1.0f / 3.0f)*m_iApproachTime * osu_slider_snake_duration_multiplier.getFloat();
-	m_fSliderSnakePercent = std::min(1.0f, (curPos - (m_iTime - m_iApproachTime)) / (sliderSnakeDuration));
+	m_fSliderSnakePercent = std::min(1.0f, (float)(curPosExact - (double)(m_iTime - m_iApproachTime)) / (sliderSnakeDuration));
 
 	const long reverseArrowFadeInStart = m_iTime - (osu_snaking_sliders.getBool() ? (m_iApproachTime - sliderSnakeDuration) : m_iApproachTime);
 	const long reverseArrowFadeInEnd = reverseArrowFadeInStart + osu_slider_reverse_arrow_fadein_duration.getInt();
-	m_fReverseArrowAlpha = 1.0f - clamp<float>(((float)(reverseArrowFadeInEnd - curPos) / (float)(reverseArrowFadeInEnd - reverseArrowFadeInStart)), 0.0f, 1.0f);
+	m_fReverseArrowAlpha = 1.0f - clamp<float>(((float)(reverseArrowFadeInEnd - curPosExact) / (float)(reverseArrowFadeInEnd - reverseArrowFadeInStart)), 0.0f, 1.0f);
 	m_fReverseArrowAlpha *= osu_slider_reverse_arrow_alpha_multiplier.getFloat();
 
 	m_fBodyAlpha = m_fAlpha;
@@ -1450,7 +1454,7 @@ void OsuSlider::update(long curPos)
 		const long hiddenSliderBodyFadeOutEnd = m_iTime + (long)(osu_mod_hd_slider_fade_percent.getFloat()*m_fSliderTime);
 		if (curPos >= hiddenSliderBodyFadeOutStart)
 		{
-			m_fBodyAlpha = clamp<float>(((float)(hiddenSliderBodyFadeOutEnd - curPos) / (float)(hiddenSliderBodyFadeOutEnd - hiddenSliderBodyFadeOutStart)), 0.0f, 1.0f);
+			m_fBodyAlpha = clamp<float>(((float)(hiddenSliderBodyFadeOutEnd - curPosExact) / (float)(hiddenSliderBodyFadeOutEnd - hiddenSliderBodyFadeOutStart)), 0.0f, 1.0f);
 			m_fBodyAlpha *= m_fBodyAlpha; // quad in body fadeout
 		}
 
@@ -1822,18 +1826,20 @@ void OsuSlider::update(long curPos)
 
 void OsuSlider::updateAnimations(long curPos)
 {
+	const double curPosExact = (double)curPos + m_beatmap->getCurMusicPosFraction();
+
 	// handle followcircle animations
-	m_fFollowCircleAnimationAlpha = clamp<float>((float)((curPos - m_iTime)) / 1000.0f / clamp<float>(OsuGameRules::osu_slider_followcircle_fadein_fade_time.getFloat(), 0.0f, m_iObjectDuration/1000.0f), 0.0f, 1.0f);
+	m_fFollowCircleAnimationAlpha = clamp<float>((float)((curPosExact - m_iTime)) / 1000.0f / clamp<float>(OsuGameRules::osu_slider_followcircle_fadein_fade_time.getFloat(), 0.0f, m_iObjectDuration/1000.0f), 0.0f, 1.0f);
 	if (m_bFinished)
 	{
-		m_fFollowCircleAnimationAlpha = 1.0f - clamp<float>((float)((curPos - (m_iTime+m_iObjectDuration))) / 1000.0f / OsuGameRules::osu_slider_followcircle_fadeout_fade_time.getFloat(), 0.0f, 1.0f);
+		m_fFollowCircleAnimationAlpha = 1.0f - clamp<float>((float)((curPosExact - (m_iTime+m_iObjectDuration))) / 1000.0f / OsuGameRules::osu_slider_followcircle_fadeout_fade_time.getFloat(), 0.0f, 1.0f);
 		m_fFollowCircleAnimationAlpha *= m_fFollowCircleAnimationAlpha; // quad in
 	}
 
-	m_fFollowCircleAnimationScale = clamp<float>((float)((curPos - m_iTime)) / 1000.0f / clamp<float>(OsuGameRules::osu_slider_followcircle_fadein_scale_time.getFloat(), 0.0f, m_iObjectDuration/1000.0f), 0.0f, 1.0f);
+	m_fFollowCircleAnimationScale = clamp<float>((float)((curPosExact - m_iTime)) / 1000.0f / clamp<float>(OsuGameRules::osu_slider_followcircle_fadein_scale_time.getFloat(), 0.0f, m_iObjectDuration/1000.0f), 0.0f, 1.0f);
 	if (m_bFinished)
 	{
-		m_fFollowCircleAnimationScale = clamp<float>((float)((curPos - (m_iTime+m_iObjectDuration))) / 1000.0f / OsuGameRules::osu_slider_followcircle_fadeout_scale_time.getFloat(), 0.0f, 1.0f);
+		m_fFollowCircleAnimationScale = clamp<float>((float)((curPosExact - (m_iTime+m_iObjectDuration))) / 1000.0f / OsuGameRules::osu_slider_followcircle_fadeout_scale_time.getFloat(), 0.0f, 1.0f);
 	}
 	m_fFollowCircleAnimationScale = -m_fFollowCircleAnimationScale*(m_fFollowCircleAnimationScale-2.0f); // quad out
 

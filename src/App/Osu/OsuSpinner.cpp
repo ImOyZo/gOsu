@@ -317,7 +317,7 @@ void OsuSpinner::update(long curPos)
 
 		// scale percent calculation
 		long delta = (long)m_iTime - (long)curPos;
-		m_fPercent = 1.0f - clamp<float>((float)delta / -(float)(m_iObjectDuration), 0.0f, 1.0f);
+		m_fPercent = 1.0f - clamp<float>((float)((double)delta - m_beatmap->getCurMusicPosFraction()) / -(float)(m_iObjectDuration), 0.0f, 1.0f);
 
 		// handle auto, mouse spinning movement
 		float angleDiff = 0;

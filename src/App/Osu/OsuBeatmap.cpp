@@ -206,9 +206,7 @@ OsuBeatmap::OsuBeatmap(Osu *osu)
 	m_iCurMusicPos = 0;
 	m_iCurMusicPosWithOffsets = 0;
 	m_bWasSeekFrame = false;
-	m_fInterpolatedMusicPos = 0.0;
-	m_fLastAudioTimeAccurateSet = 0.0;
-	m_fLastRealTimeForInterpolationDelta = 0.0;
+	m_fCurMusicPosFraction = 0.0;
 	m_iResourceLoadUpdateDelayHack = 0;
 	m_bForceStreamPlayback = true; // if this is set to true here, then the music will always be loaded as a stream (meaning slow disk access could cause audio stalling/stuttering)
 	m_fAfterMusicIsFinishedVirtualAudioTimeStart = -1.0f;
@@ -502,7 +500,11 @@ void OsuBeatmap::update()
 				}
 			}
 			else
-				m_iCurMusicPos = (engine->getTimeReal() - m_fWaitTime) * 1000.0f * m_osu->getSpeedMultiplier();
+			{
+				const double waitMusicPos = (engine->getTimeReal() - m_fWaitTime) * 1000.0f * m_osu->getSpeedMultiplier();
+				m_iCurMusicPos = (long)waitMusicPos;
+				m_fCurMusicPosFraction = waitMusicPos - (double)m_iCurMusicPos;
+			}
 		}
 
 		// ugh. force update all hitobjects while waiting (necessary because of pvs optimization)
@@ -514,7 +516,10 @@ void OsuBeatmap::update()
 			- m_selectedDifficulty2->getOnlineOffset()
 			- (m_selectedDifficulty2->getVersion() < 5 ? osu_old_beatmap_offset.getInt() : 0);
 		if (curPos > -1) // otherwise auto would already click elements that start at exactly 0 (while the map has not even started)
+		{
 			curPos = -1;
+			m_fCurMusicPosFraction = 0.0;
+		}
 
 		for (int i=0; i<m_hitobjects.size(); i++)
 		{
@@ -562,7 +567,9 @@ void OsuBeatmap::update()
 			// continue with virtual audio time until the last hitobject is done (plus sanity offset given via osu_end_delay_time)
 			// because some beatmaps have hitobjects going until >= the exact end of the music ffs
 			// NOTE: this overwrites m_iCurMusicPos for the rest of the update loop
-			m_iCurMusicPos = (long)m_music->getLengthMS() + (long)((engine->getTimeReal() - m_fAfterMusicIsFinishedVirtualAudioTimeStart)*1000.0f);
+			const double virtualMusicPos = (engine->getTimeReal() - m_fAfterMusicIsFinishedVirtualAudioTimeStart)*1000.0f;
+			m_iCurMusicPos = (long)m_music->getLengthMS() + (long)virtualMusicPos;
+			m_fCurMusicPosFraction = virtualMusicPos - (double)((long)virtualMusicPos);
 		}
 
 		const bool hasAnyHitObjects = (m_hitobjects.size() > 0);
@@ -1471,6 +1478,7 @@ bool OsuBeatmap::play()
 
 	m_music->setPosition(0.0);
 	m_iCurMusicPos = 0;
+	m_fCurMusicPosFraction = 0.0;
 
 	// we are waiting for an asynchronous start of the beatmap in the next update()
 	m_bIsWaiting = true;
@@ -1541,6 +1549,7 @@ void OsuBeatmap::actualRestart()
 	// reset position
 	m_music->setPosition(0.0);
 	m_iCurMusicPos = 0;
+	m_fCurMusicPosFraction = 0.0;
 
 	m_bIsPlaying = true;
 }
@@ -2341,6 +2350,8 @@ void OsuBeatmap::unloadObjects()
 
 void OsuBeatmap::resetHitObjects(long curPos)
 {
+	m_fCurMusicPosFraction = 0.0;
+
 	for (int i=0; i<m_hitobjects.size(); i++)
 	{
 		m_hitobjects[i]->onReset(curPos);
@@ -2374,81 +2385,40 @@ void OsuBeatmap::playMissSound()
 
 unsigned long OsuBeatmap::getMusicPositionMSInterpolated()
 {
-	if (!osu_interpolate_music_pos.getBool() || (m_bFailed && m_osu->isInVRMode()) || isLoading())
-		return m_music->getPositionMS();
-	else
+	const unsigned long audioPos = m_music->getPositionMS();
+	const double realTime = engine->getTimeReal();
+
+	m_fCurMusicPosFraction = 0.0;
+
+	if (!osu_interpolate_music_pos.getBool() || (m_bFailed && m_osu->isInVRMode()) || isLoading() || !m_music->isPlaying() || m_bWasSeekFrame)
 	{
+		m_musicClock.reset((double)audioPos, realTime);
+		return audioPos;
+	}
+
 #ifdef MCENGINE_FEATURE_SDL_MIXER
 
-		const double interpolationMultiplier = 2.0;
+	const double limitMultiplier = 2.0;
 
 #else
 
-		const double interpolationMultiplier = 1.0;
+	const double limitMultiplier = 1.0;
 
 #endif
 
-		// TODO: fix snapping at beginning for maps with instant start
+	// TODO: fix snapping at beginning for maps with instant start
 
-		unsigned long returnPos = 0;
-		const double curPos = (double)m_music->getPositionMS();
-		const float speed = m_music->getSpeed();
+	const float speed = m_music->getSpeed();
+	const double failSpeedMultiplier = (m_bFailed ? std::max((double)m_fFailAnim, 100.0 / std::max((double)m_fMusicFrequencyBackup, 100.0)) : 1.0); // the music slows down while failing, see update()
 
-		// not reinventing the wheel, the interpolation magic numbers here are (c) peppy
+	const double interpolatedPos = std::max(m_musicClock.update((double)audioPos, realTime, speed * failSpeedMultiplier, limitMultiplier), 0.0);
 
-		const double realTime = engine->getTimeReal();
-		const double interpolationDelta = (realTime - m_fLastRealTimeForInterpolationDelta) * 1000.0 * speed;
-		const double interpolationDeltaLimit = ((realTime - m_fLastAudioTimeAccurateSet)*1000.0 < 1500 || speed < 1.0f ? 11 : 33) * interpolationMultiplier;
+	// calculate final return value
+	unsigned long returnPos = (unsigned long)std::round(interpolatedPos);
+	m_fCurMusicPosFraction = interpolatedPos - (double)returnPos;
+	if (speed < 1.0f && osu_compensate_music_speed.getBool() && m_snd_speed_compensate_pitch_ref->getBool())
+		returnPos += (unsigned long)(((1.0f - speed) / 0.75f) * 5); // osu (new)
+		///returnPos += (unsigned long)((1.0f / speed) * 9); // Mc (old)
 
-		if (m_music->isPlaying() && !m_bWasSeekFrame)
-		{
-			double newInterpolatedPos = m_fInterpolatedMusicPos + interpolationDelta;
-			double delta = newInterpolatedPos - curPos;
-
-			//debugLog("delta = %ld\n", (long)delta);
-
-			// approach and recalculate delta
-			newInterpolatedPos -= delta / 8.0 / interpolationMultiplier;
-			delta = newInterpolatedPos - curPos;
-
-			if (std::abs(delta) > interpolationDeltaLimit*2) // we're fucked, snap back to curPos
-			{
-				m_fInterpolatedMusicPos = (double)curPos;
-			}
-			else if (delta < -interpolationDeltaLimit) // undershot
-			{
-				m_fInterpolatedMusicPos += interpolationDelta * 2;
-				m_fLastAudioTimeAccurateSet = realTime;
-			}
-			else if (delta < interpolationDeltaLimit) // normal
-			{
-				m_fInterpolatedMusicPos = newInterpolatedPos;
-			}
-			else // overshot
-			{
-				m_fInterpolatedMusicPos += interpolationDelta / 2;
-				m_fLastAudioTimeAccurateSet = realTime;
-			}
-
-			// calculate final return value
-			returnPos = (unsigned long)std::round(m_fInterpolatedMusicPos);
-			if (speed < 1.0f && osu_compensate_music_speed.getBool() && m_snd_speed_compensate_pitch_ref->getBool())
-				returnPos += (unsigned long)(((1.0f - speed) / 0.75f) * 5); // osu (new)
-				///returnPos += (unsigned long)((1.0f / speed) * 9); // Mc (old)
-		}
-		else // no interpolation
-		{
-			returnPos = curPos;
-			m_fInterpolatedMusicPos = (unsigned long)returnPos;
-			m_fLastAudioTimeAccurateSet = realTime;
-		}
-
-		m_fLastRealTimeForInterpolationDelta = realTime; // this is more accurate than engine->getFrameTime() for the delta calculation, since it correctly handles all possible delays inbetween
-
-		//debugLog("returning %lu \n", returnPos);
-		//debugLog("delta = %lu\n", (long)returnPos - m_iCurMusicPos);
-		//debugLog("raw delta = %ld\n", (long)returnPos - (long)curPos);
-
-		return returnPos;
-	}
+	return returnPos;
 }
