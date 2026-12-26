@@ -12,4 +12,4 @@ set FULLPATH=%~dp0
 echo FULLPATH = %FULLPATH%
 
 cd %FULLPATH%%WRK%
-".\..\%BUILD%\%NAME%"
+start "" ".\..\%BUILD%\%NAME%.exe"
